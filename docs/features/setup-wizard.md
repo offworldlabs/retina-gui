@@ -731,8 +731,11 @@ Above the two boxes the step shows the chosen frequency, the tower picked on the
 each filter a recommendation: **on** unless the chosen frequency sits inside the band that
 filter blocks (DAB 155–235 MHz, FM 77–115 MHz), in which case **off**, because the notch would
 take out the very signal the radar listens for. `renderFilterAdvice` in `setup.js` draws it on
-every entry; with no frequency it says so and recommends both on. It is advice: nothing ticks a
-box for the owner.
+every entry; with no frequency it says so and recommends both on. The boxes already match the
+advice after a tower is chosen: `/towers/select` sets both notches (and the sample rate) for the
+tower's band and returns them, and the tower step ticks the boxes to match, since they were
+filled at page load. See [Capture settings follow the band](towers.md#capture-settings-follow-the-band).
+The owner can still change either box here.
 
 Each change posts `/set-up/filters` at once, which writes only the two keys into
 `user.yml`'s `capture.device` and queues an apply (202 with the status, as `/towers/select`

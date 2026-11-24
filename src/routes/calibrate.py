@@ -10,7 +10,7 @@ from calibrator import (
     MODE_TRACK,
     VALID_MODES,
 )
-from config_schema import TX_NAME_MAX_LENGTH
+from config_schema import TX_NAME_MAX_LENGTH, band_capture_settings
 
 bp = Blueprint('calibrate', __name__, url_prefix='/calibrate')
 
@@ -44,9 +44,12 @@ def _towers_to_alternates(towers, current_fc, limit):
     and capping at `limit`.
 
     Only alternates carry `tx`; the configured tower has none, which is how
-    /calibrate/apply knows not to rewrite location.tx.
+    /calibrate/apply knows not to rewrite location.tx. A tower whose band
+    needs another fs or notch setting is skipped: a retune cannot change them.
+    See docs/features/towers.md#capture-settings-follow-the-band
     """
     alternates = []
+    current_band = band_capture_settings(current_fc)
     for tower in towers:
         frequency_mhz = tower.get("frequency_mhz")
         if frequency_mhz is None:
@@ -54,6 +57,8 @@ def _towers_to_alternates(towers, current_fc, limit):
         fc = int(float(frequency_mhz) * 1_000_000)
         if fc == current_fc:
             continue  # already first in the list
+        if band_capture_settings(fc) != current_band:
+            continue
         alternates.append({"name": tower.get("callsign") or f"{frequency_mhz} MHz",
                            "fc": fc,
                            "tx": _tower_tx(tower)})

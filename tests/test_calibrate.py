@@ -2004,7 +2004,8 @@ class TestRoutes:
         it directly and never calls the live geography lookup."""
         import app as app_module
         app_module.device_state.save_towers_cache(37.7749, -122.4194, [
-            {"callsign": "Cached Tower", "frequency_mhz": 91.1},
+            # UHF, as the node is: a tower in another band is never tried.
+            {"callsign": "Cached Tower", "frequency_mhz": 527.0},
         ])
         with patch.object(app_module.calibrator, 'start',
                           return_value=(True, None)) as mock_start, \
@@ -2368,6 +2369,17 @@ class TestAlternateTowers:
                                            98_000_000, 2)
         assert alternates[0]["fc"] == 105_100_000
         assert alternates[0]["tx"] is None
+
+    def test_a_tower_in_another_band_is_never_tried(self):
+        """A retune moves fc but not fs or the notches, so an FM alternate
+        for a UHF node would be calibrated through the FM notch at 2 MHz.
+        See docs/features/towers.md#capture-settings-follow-the-band"""
+        from routes.calibrate import _towers_to_alternates
+        towers = [self._tower(frequency_mhz=98.5),               # FM
+                  self._tower(callsign="KTST-TV", frequency_mhz=195.0),  # VHF TV
+                  self._tower(callsign="KUHF-TV", frequency_mhz=527.0)]  # UHF
+        alternates = _towers_to_alternates(towers, 503_000_000, 2)
+        assert [a["fc"] for a in alternates] == [527_000_000]
 
     def test_a_missing_altitude_defaults_to_sea_level(self):
         """Matches what the wizard's tower select does with the same records

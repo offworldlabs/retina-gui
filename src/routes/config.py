@@ -11,6 +11,7 @@ from config_schema import (
     LocationFormConfig,
     ProcessingFormConfig,
     Tar1090Config,
+    band_capture_settings,
     model_values,
 )
 from form_utils import schema_to_form_fields
@@ -240,6 +241,29 @@ def _adsb_source_errors(tar1090_data):
     return {f"tar1090.{f}": reason for f in missing}
 
 
+def _follow_band(capture_flat, merged_capture):
+    """When fc changes, move fs and the notches to suit its band, in place.
+
+    A field the owner changed in the same save keeps their value.
+    See docs/features/towers.md#capture-settings-follow-the-band
+    """
+    from config_manager import ConfigManager
+
+    fc = capture_flat.get('fc')
+    if fc is None or fc == merged_capture.get('fc'):
+        return
+    shown = ConfigManager.flatten_capture_for_form(merged_capture)
+    band = band_capture_settings(fc)
+    if capture_flat.get('fs') == shown.get('fs'):
+        capture_flat['fs'] = band['fs']
+    for key in ('dabNotch', 'rfNotch'):
+        field = 'device_' + key
+        # An unticked box is absent from the post and read as off, as is a
+        # notch missing from the merged config.
+        if bool(capture_flat.get(field)) == bool(shown.get(field)):
+            capture_flat[field] = band[key]
+
+
 @bp.route("/config/save", methods=["POST"])
 def save_config():
     """Save config form data to user.yml."""
@@ -308,6 +332,10 @@ def save_config():
                                node_name_max_length=NAME_MAX_LENGTH,
                                ssh_keys=ssh_keys.get_keys())
 
+    merged_config = config_mgr.load_merged_config()
+    if capture_flat:
+        _follow_band(capture_flat, merged_config.get('capture') or {})
+
     capture_nested = ConfigManager.unflatten_capture_from_form(capture_flat)
     location_nested = ConfigManager.unflatten_location_from_form(location_flat)
 
@@ -322,7 +350,6 @@ def save_config():
                                          if host or port or protocol else "")
         tar1090_nested.update(tar1090_data)
 
-    merged_config = config_mgr.load_merged_config()
     existing_user = config_mgr.load_user_config()
 
     new_user_config = {}

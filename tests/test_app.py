@@ -322,6 +322,58 @@ class TestConfigSaveRoute:
         assert saved['capture']['device']['gainReduction'] == [35, 30]
         assert saved['capture']['device']['lnaState'] == 5
 
+    # The capture section as the page shows the 503 MHz merged config, so a
+    # test changes only what an owner would. See conftest.sample_merged_config.
+    SHOWN_CAPTURE = {
+        'capture.fs': '2000000',
+        'capture.fc': '503000000',
+        'capture.device_type': 'RspDuo',
+        'capture.device_agcSetPoint': '-50',
+        'capture.device_gainReductionA': '40',
+        'capture.device_gainReductionB': '40',
+        'capture.device_lnaState': '4',
+        'capture.device_dabNotch': 'on',
+        'capture.device_rfNotch': 'on',
+        'capture.device_bandwidthNumber': '0',
+    }
+
+    def _save_capture(self, app_client, user_config_file, **changes):
+        form = dict(self.SHOWN_CAPTURE)
+        for key, value in changes.items():
+            if value is None:
+                form.pop('capture.' + key)  # an unticked box is not posted
+            else:
+                form['capture.' + key] = value
+        response = app_client.post('/config/save', data=form, follow_redirects=False)
+        assert response.status_code == 302
+        with open(user_config_file) as f:
+            saved = yaml.safe_load(f)['capture']
+        # user.yml keeps only what differs from the merged config, so read
+        # through to it for the rest.
+        return {'fs': saved.get('fs', 2000000),
+                'dabNotch': saved.get('device', {}).get('dabNotch', True),
+                'rfNotch': saved.get('device', {}).get('rfNotch', True)}
+
+    def test_a_new_fc_brings_its_band_s_sample_rate_and_notches(self, app_client, user_config_file):
+        """Picking an FM tower on the page drops fs to 250 kHz and turns off
+        the FM notch, without the owner touching either.
+        See docs/features/towers.md#capture-settings-follow-the-band"""
+        capture = self._save_capture(app_client, user_config_file, fc='98500000')
+        assert capture == {'fs': 250000, 'dabNotch': True, 'rfNotch': False}
+
+    def test_what_the_owner_changed_in_the_same_save_is_kept(self, app_client, user_config_file):
+        """A box left as the page showed it cannot be told from one the owner
+        meant to keep, so it follows the band: only a change is the owner's."""
+        capture = self._save_capture(app_client, user_config_file, fc='98500000',
+                                     fs='500000', device_dabNotch=None)
+        assert capture == {'fs': 500000, 'dabNotch': False, 'rfNotch': False}
+
+    def test_an_unchanged_fc_leaves_the_owner_s_settings_alone(self, app_client, user_config_file):
+        """Only a change of fc moves them: an owner who turned the FM notch off
+        on a UHF tower keeps it off on every later save."""
+        capture = self._save_capture(app_client, user_config_file, device_rfNotch=None)
+        assert capture == {'fs': 2000000, 'dabNotch': True, 'rfNotch': False}
+
     def test_save_unchecked_checkbox(self, app_client, user_config_file):
         """Unchecked checkboxes should be saved as False."""
         response = app_client.post('/config/save', data={

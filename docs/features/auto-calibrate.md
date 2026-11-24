@@ -49,7 +49,10 @@ come from `_fetch_alternate_towers`:
 2. Otherwise a live geography lookup against the tower-finder, if `location.rx` is set.
 3. Otherwise nothing: the run searches the current tower only.
 
-`_towers_to_alternates` converts a tower-finder record to `{name, fc, tx}`, skipping the current `fc`. `_tower_tx`
+`_towers_to_alternates` converts a tower-finder record to `{name, fc, tx}`, skipping the current `fc` and any tower
+whose band needs another sample rate or notch setting (`band_capture_settings`). A run moves `fc` with a live retune,
+but `fs` and the notches change only on a restart, so a UHF node never tries an FM tower and the reverse. See
+[Capture settings follow the band](towers.md#capture-settings-follow-the-band). `_tower_tx`
 returns the transmitter position, or `None` if the record has no usable coordinates. A tower without coordinates is still
 searched (only `fc` is tuned) but its tuning must not move `location.tx`, since blah2 derives its bistatic geometry from
 it and a new `fc` against the old tower's position is worse than either tower on its own. Only alternates carry `tx`, and

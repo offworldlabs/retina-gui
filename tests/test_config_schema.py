@@ -19,6 +19,7 @@ from config_schema import (
     CaptureFormConfig,
     LocationFormConfig,
     Tar1090Config,
+    band_capture_settings,
     load_yaml_file,
     save_yaml_file,
     values_differ,
@@ -144,6 +145,39 @@ class TestCaptureFormConfig:
                 device_rfNotch=True, device_bandwidthNumber=0
             )
         assert 'less than or equal to 9' in str(exc_info.value)
+
+
+class TestBandCaptureSettings:
+    """band_capture_settings: fs and notches from fc.
+    See docs/features/towers.md#capture-settings-follow-the-band"""
+
+    @pytest.mark.parametrize("fc, expected", [
+        # UHF TV: everything at 2 MHz behind both notches.
+        (503_000_000, {"fs": 2_000_000, "dabNotch": True, "rfNotch": True}),
+        # FM broadcast, both ends included.
+        (87_500_000, {"fs": 250_000, "dabNotch": True, "rfNotch": False}),
+        (108_000_000, {"fs": 250_000, "dabNotch": True, "rfNotch": False}),
+        # Inside the FM notch but outside FM broadcast: a VHF-low TV channel.
+        (77_000_000, {"fs": 2_000_000, "dabNotch": True, "rfNotch": False}),
+        (115_000_000, {"fs": 2_000_000, "dabNotch": True, "rfNotch": False}),
+        (115_000_001, {"fs": 2_000_000, "dabNotch": True, "rfNotch": True}),
+        # VHF TV and DAB, both ends of the DAB notch.
+        (155_000_000, {"fs": 2_000_000, "dabNotch": False, "rfNotch": True}),
+        (235_000_000, {"fs": 2_000_000, "dabNotch": False, "rfNotch": True}),
+        (235_000_001, {"fs": 2_000_000, "dabNotch": True, "rfNotch": True}),
+    ])
+    def test_band_edges(self, fc, expected):
+        assert band_capture_settings(fc) == expected
+
+    def test_settings_are_valid_capture_values(self):
+        """Whatever it returns has to pass the form's own Literal for fs."""
+        for fc in (98_000_000, 503_000_000):
+            settings = band_capture_settings(fc)
+            CaptureFormConfig(
+                fs=settings["fs"], fc=fc, device_type='RspDuo',
+                device_agcSetPoint=-50, device_gainReductionA=40, device_gainReductionB=40,
+                device_lnaState=4, device_dabNotch=settings["dabNotch"],
+                device_rfNotch=settings["rfNotch"], device_bandwidthNumber=0)
 
 
 class TestLocationFormConfig:

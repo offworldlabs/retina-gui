@@ -485,7 +485,10 @@ through `device_state.get_towers_cache`). Two different save models share the se
 - **Picking a preset** only fills form fields: `location.tx_name` (callsign, else name),
   `location.tx_latitude`, `location.tx_longitude`, `location.tx_altitude`, and `capture.fc`
   (the tower's MHz times 1e6, rounded). Nothing is saved until Apply changes, like any other edit.
-  The receiver position is not touched.
+  The receiver position is not touched. On save, a changed `fc` also moves `fs` and both notches
+  to suit its band, except any of them the owner changed in the same save (`_follow_band` in
+  `routes/config.py`). This applies to a hand-typed `fc` too. See
+  [Capture settings follow the band](towers.md#capture-settings-follow-the-band).
 - **Add tower / Remove** edit the cache file immediately, via `/towers/cache/add` and
   `/towers/cache/remove`, like SSH keys. The response carries the new list and `renderTowers`
   rebuilds the dropdown and list without a reload. Remove takes the tower's position in the list.
