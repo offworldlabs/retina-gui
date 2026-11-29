@@ -2154,6 +2154,15 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                     // The filter advice on the next step reads this.
                     window._chosenFcMhz = isNum(selectedTower.frequency_mhz)
                         ? selectedTower.frequency_mhz : null;
+                    // The tower set both notches for its band; the boxes on the
+                    // next step were filled at page load, so bring them up to date.
+                    // See docs/features/towers.md#capture-settings-follow-the-band
+                    if (data.filters) {
+                        var dabBox = document.getElementById('calWizDabNotch');
+                        var rfBox = document.getElementById('calWizRfNotch');
+                        if (dabBox) dabBox.checked = !!data.filters.dab_notch;
+                        if (rfBox) rfBox.checked = !!data.filters.rf_notch;
+                    }
                     if (data.status) {
                         // Wait for the queued restart: later steps expect the
                         // radar to be back up.
@@ -2320,7 +2329,8 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             window._calWizStopPoll = stopPoll;
         }
 
-        // The bands each notch blocks, as the capture schema describes them.
+        // The bands each notch blocks. Must match DAB_NOTCH_BAND_HZ and
+        // RF_NOTCH_BAND_HZ in src/config_schema.py.
         // A filter should be on unless the chosen frequency sits inside its
         // band, in which case it would notch out the very signal the radar
         // listens for. See docs/features/setup-wizard.md#filters

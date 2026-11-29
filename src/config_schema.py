@@ -137,6 +137,35 @@ class CaptureFormConfig(BaseModel):
     )
 
 
+# Each notch's stop band, in Hz. Must match the two notch descriptions above and
+# FILTER_BANDS in static/setup.js. See docs/features/towers.md#capture-settings-follow-the-band
+DAB_NOTCH_BAND_HZ = (155_000_000, 235_000_000)
+RF_NOTCH_BAND_HZ = (77_000_000, 115_000_000)
+# FM's ~200 kHz signal is captured at 250 kHz, which blah2 pairs with a 200 kHz
+# analog filter; every other band at the RSPduo's 2 MHz dual-tuner maximum.
+FM_BROADCAST_BAND_HZ = (87_500_000, 108_000_000)
+FM_SAMPLE_RATE = 250_000
+DEFAULT_SAMPLE_RATE = 2_000_000
+
+
+def band_capture_settings(fc):
+    """The sample rate and notch filters that suit a centre frequency in Hz.
+
+    Returns {"fs", "dabNotch", "rfNotch"}: each notch is on unless fc is inside
+    its stop band. See docs/features/towers.md#capture-settings-follow-the-band
+    """
+    fc = int(fc)
+
+    def inside(band):
+        return band[0] <= fc <= band[1]
+
+    return {
+        "fs": FM_SAMPLE_RATE if inside(FM_BROADCAST_BAND_HZ) else DEFAULT_SAMPLE_RATE,
+        "dabNotch": not inside(DAB_NOTCH_BAND_HZ),
+        "rfNotch": not inside(RF_NOTCH_BAND_HZ),
+    }
+
+
 # ============================================================================
 # Processing Settings
 # ============================================================================

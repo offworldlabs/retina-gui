@@ -431,6 +431,46 @@ class TestTowerSelect:
         assert saved['location']['tx']['latitude'] == -33.820079
         assert saved['location']['tx']['name'] == 'ATN6'  # callsign
 
+    def test_select_sets_the_band_s_sample_rate_and_notches(self, app_client, config_files):
+        """An FM tower gets a 250 kHz capture and the FM notch off, and the
+        wizard is told so its filter boxes match.
+        See docs/features/towers.md#capture-settings-follow-the-band"""
+        user_path, _ = config_files
+        resp = app_client.post(
+            '/towers/select',
+            data=json.dumps({
+                "rx_latitude": 40.0, "rx_longitude": -75.0, "rx_altitude": 30.0,
+                "tx_latitude": 40.5, "tx_longitude": -75.5, "tx_altitude": 250.0,
+                "tx_callsign": "KTST-FM", "frequency_mhz": 98.5,
+            }),
+            content_type='application/json',
+        )
+        assert resp.status_code == 202
+        assert resp.get_json()["filters"] == {"dab_notch": True, "rf_notch": False}
+
+        with open(user_path) as f:
+            capture = yaml.safe_load(f)['capture']
+        assert capture['fc'] == 98_500_000
+        assert capture['fs'] == 250_000
+        assert capture['device']['dabNotch'] is True
+        assert capture['device']['rfNotch'] is False
+
+    def test_select_without_a_frequency_leaves_capture_alone(self, app_client, config_files):
+        user_path, _ = config_files
+        resp = app_client.post(
+            '/towers/select',
+            data=json.dumps({
+                "rx_latitude": 40.0, "rx_longitude": -75.0, "rx_altitude": 30.0,
+                "tx_latitude": 40.5, "tx_longitude": -75.5, "tx_altitude": 250.0,
+                "tx_callsign": "KTST-TV",
+            }),
+            content_type='application/json',
+        )
+        assert resp.status_code == 202
+        assert resp.get_json()["filters"] is None
+        with open(user_path) as f:
+            assert 'capture' not in yaml.safe_load(f)
+
     def test_select_writes_the_node_s_name_not_its_id(self, app_client, config_files, monkeypatch):
         """The wizard used to write the id unconditionally, so running the
         tower step undid a rename that Apply changes had written.

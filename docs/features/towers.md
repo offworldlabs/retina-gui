@@ -14,7 +14,7 @@ picker on `/config` and as Auto-Calibrate's alternate-tower list.
 | [src/routes/towers.py](../../src/routes/towers.py) | The `/towers` blueprint: search, geocode, elevation, cache add/remove, the retina-spectrum SSE proxy, and `select` (save RX + TX location and queue an apply). |
 | [src/device_state.py](../../src/device_state.py) | `save_towers_cache`, `add_tower_to_cache`, `remove_tower_from_cache`, `get_towers_cache`: the `towers-cache.json` file under the data dir. |
 | [src/services.py](../../src/services.py) | `TOWER_FINDER_URL` and `RETINA_SPECTRUM_URL`, both overridable by environment variable. |
-| [src/config_schema.py](../../src/config_schema.py) | `TX_NAME_MAX_LENGTH` and `LocationFormConfig`, which validate what `select` saves. |
+| [src/config_schema.py](../../src/config_schema.py) | `TX_NAME_MAX_LENGTH` and `LocationFormConfig`, which validate what `select` saves, and `band_capture_settings`, the sample rate and notches for a frequency. See [Capture settings follow the band](#capture-settings-follow-the-band). |
 | [static/setup.js](../../static/setup.js) | The wizard's location step: RF scan, address lookup, elevation prefill, search, map/table, and the final `select`. |
 | [templates/config.html](../../templates/config.html) | The Tower preset picker and the manage list (add/remove). |
 | [src/routes/calibrate.py](../../src/routes/calibrate.py) | Reads the same cache as Auto-Calibrate's alternate towers. See [auto-calibrate.md](auto-calibrate.md). |
@@ -154,7 +154,8 @@ The preset dropdown fills the transmitter fields (`location.tx_name`, `tx_latitu
 `tx_longitude`, `tx_altitude`) and `capture.fc` from the chosen tower, using callsign, then
 name, then "Tower" for the name. These are staged form edits: they take effect when the owner
 saves and applies the config form. The manage list's Remove buttons and the Add Tower modal
-call the cache routes above.
+call the cache routes above. The sample rate and notches move with the new `fc` on save, not
+in the form: see [Capture settings follow the band](#capture-settings-follow-the-band).
 
 ## Address lookup
 
@@ -207,7 +208,9 @@ it clear of CSRF.
 2. Refuses a location that is not fully sited (`is_located`). The model permits a wholly empty
    location because a node legitimately has none, but this endpoint is the one that sets one,
    so an empty POST must not silently unsite a configured node.
-3. Sets `capture.fc` from `frequency_mhz` (MHz to Hz) when given.
+3. Sets `capture.fc` from `frequency_mhz` (MHz to Hz) when given, with the band's `capture.fs`
+   and both notches (see [Capture settings follow the band](#capture-settings-follow-the-band)),
+   and returns the notches as `filters` (`null` without a frequency).
 4. Writes `user.yml` synchronously. The write must be visible to anything that reads
    `user.yml` the moment the request returns.
 5. Returns `applied: false` when retina-node is not installed, and 409 when an update is in
@@ -222,6 +225,51 @@ A calibration in flight is refused inside `ApplyService.request()` (`ConfigChang
 returned as 409), which is why `select()` does not check for one itself. In spectrum mode the
 apply only runs config-merger: blah2 is intentionally stopped and must not be restarted until
 the owner switches back to radar mode.
+
+## Capture settings follow the band
+
+The sample rate and both notch filters depend on the tower's band, so they are set with its
+frequency rather than left to the owner. `band_capture_settings(fc)` in `config_schema.py` is
+the one rule, and three places use it:
+
+| Where | What it does |
+| --- | --- |
+| `/towers/select` (the wizard) | Writes `capture.fs`, `capture.device.dabNotch` and `rfNotch` with `capture.fc`, in the same `user.yml` write and so the same apply. Returns the notches as `filters`, and `setup.js` ticks the calibrate step's two boxes to match, because they were filled at page load, before the tower was chosen. |
+| `/config/save` (`_follow_band` in `routes/config.py`) | When the posted `fc` differs from the merged config's, sets `fs` and each notch to the band's value, unless the owner changed that field in the same save (it differs from the merged value the page showed). A box left as shown cannot be told from one the owner meant to keep, so it follows the band. An unchanged `fc` leaves all three alone. The page's form does not change before the save, so the Processing readouts show the new bin size only after it. |
+| Auto-Calibrate's alternates (`_towers_to_alternates` in `routes/calibrate.py`) | Skips a tower whose band needs other settings than the current tower's. A run retunes `fc` live through blah2's `/retune`, but `fs` and the notches change only on a restart, so a tower in another band would be calibrated through the wrong filter at the wrong rate. See [auto-calibrate.md](auto-calibrate.md#candidate-towers). |
+
+The rule, with every range inclusive:
+
+| `fc` | `fs` | DAB notch | FM notch |
+| --- | --- | --- | --- |
+| 87.5-108 MHz (FM broadcast) | 250 kHz | on | off |
+| 77-87.5 and 108-115 MHz (rest of the FM notch's stop band) | 2 MHz | on | off |
+| 155-235 MHz (DAB and VHF TV) | 2 MHz | off | on |
+| Anything else (UHF TV) | 2 MHz | on | on |
+
+Each notch is on unless `fc` is inside its stop band. The stop bands must match the notch
+descriptions in `CaptureFormConfig` and `FILTER_BANDS` in `setup.js`, which draws the wizard's
+advice from them.
+
+FM is not captured at 2 MHz because an FM station is about 200 kHz wide. At 2 MHz blah2 opens a
+1.536 MHz analog filter, which lets in the neighbouring FM stations, typically 400-800 kHz
+apart. Each one is another transmitter in both channels: its own direct signal, its own echoes
+plotted against the chosen tower's position, and extra peak level that drives Auto-Calibrate's
+gain down. Range resolution comes from the signal's bandwidth, not the sample rate, so 2 MHz
+would buy no sharper range for 8 times the processing. blah2 pairs `fs: 250000` with a 200 kHz
+analog filter (`RspDuo.cpp`). A TV channel is 6 MHz wide, so every other band gets 2 MHz, the
+RSPduo's dual-tuner maximum.
+
+What it does not do:
+
+- **Change a node until its tower changes.** Nothing rewrites existing settings, so a node keeps
+  whatever it has until a tower is chosen or `fc` is edited.
+- **Scale the processing settings counted in delay bins** (`ambiguity.delayMax`,
+  `detection.minDelay`, `clutter.delayMin`/`delayMax`). A bin is `c / fs`: 150 m at 2 MHz and
+  1.2 km at 250 kHz, so on FM the default `delayMax` of 400 bins reaches 480 km of bistatic range
+  and `minDelay` of 5 hides the nearest 6 km. The Processing section's readouts show the effect.
+- **Take the settings away from the owner.** All three stay on the Configuration page, and the
+  notches on the wizard's calibrate step, and can be changed after the tower is chosen.
 
 ## Timeouts and limits
 

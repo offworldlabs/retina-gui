@@ -4,7 +4,7 @@ from pydantic import ValidationError
 
 from apply_service import ConfigChangeRefused
 from config_manager import ConfigManager
-from config_schema import TX_NAME_MAX_LENGTH, LocationFormConfig
+from config_schema import TX_NAME_MAX_LENGTH, LocationFormConfig, band_capture_settings
 from node_name import receiver_name
 
 bp = Blueprint('towers', __name__, url_prefix='/towers')
@@ -425,21 +425,32 @@ def select():
     new_user_config = dict(existing_user)
     new_user_config["location"] = location_nested
 
-    # Set center frequency from tower broadcast frequency (MHz -> Hz)
+    # Set center frequency from tower broadcast frequency (MHz -> Hz), with the
+    # sample rate and notches that suit its band. The wizard's calibrate step
+    # shows the notches, so they are returned as `filters`.
+    # See docs/features/towers.md#capture-settings-follow-the-band
+    filters = None
     frequency_mhz = data.get("frequency_mhz")
     if frequency_mhz is not None:
         try:
             fc_hz = int(float(frequency_mhz) * 1_000_000)
-            capture = new_user_config.get("capture", {}) or {}
+            band = band_capture_settings(fc_hz)
+            capture = dict(new_user_config.get("capture", {}) or {})
             capture["fc"] = fc_hz
+            capture["fs"] = band["fs"]
+            device = dict(capture.get("device", {}) or {})
+            device["dabNotch"] = band["dabNotch"]
+            device["rfNotch"] = band["rfNotch"]
+            capture["device"] = device
             new_user_config["capture"] = capture
+            filters = {"dab_notch": band["dabNotch"], "rf_notch": band["rfNotch"]}
         except (ValueError, TypeError):
             pass
 
     config_mgr.save_user_config(new_user_config)
 
     if not config_mgr.is_retina_node_installed():
-        return jsonify({"success": True, "applied": False})
+        return jsonify({"success": True, "applied": False, "filters": filters})
 
     in_progress, reason = device_state.is_any_update_in_progress()
     if in_progress:
@@ -450,6 +461,7 @@ def select():
     # queued. A calibration in flight is refused inside request(), not here.
     # See docs/features/towers.md#saving-a-tower-selection
     try:
-        return jsonify({"success": True, "status": apply_service.request()}), 202
+        return jsonify({"success": True, "status": apply_service.request(),
+                        "filters": filters}), 202
     except ConfigChangeRefused as refused:
         return jsonify({"success": False, "error": refused.reason}), 409
