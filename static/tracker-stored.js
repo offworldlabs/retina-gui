@@ -51,6 +51,15 @@
 
     function cols(c) { return c && Array.isArray(c.t) ? c : { t: [], delay: [], doppler: [], snr: [] }; }
 
+    // The aircraft a record or neighbouring track belongs to: its stitch_id,
+    // or its own id from a tracker older than stitching. Colours key on it, as
+    // on the live rail. See docs/features/tracker.md#stitched-tracks
+    function aircraftOf(r) { return r.stitch_id || r.track_id; }
+    function joined(r) { return !!r.stitch_id && r.stitch_id !== r.track_id; }
+    function sameAircraft(id, track, aircraft) {
+        return ((track && track.meta && track.meta.stitch_id) || id) === aircraft;
+    }
+
     function create(opts) {
         var el = opts.el;
         var shown = false;
@@ -258,7 +267,7 @@
             var rows = visibleRows();
             el.rows.innerHTML = rows.map(function (r) {
                 var dur = Math.max(0, (r.last_ms - r.birth_ms) / 1000);
-                var col = opts.colorFor(r.track_id);
+                var col = opts.colorFor(aircraftOf(r));
                 return '<tr class="sd-row' + (r.id === selected ? ' sel' : '') + '" data-id="' + r.id + '">'
                     + '<td class="t"><button type="button" class="sd-rowbtn" data-id="' + r.id + '"'
                     + ' title="' + esc(utc(r.birth_ms)) + '" aria-label="Open the record from ' + esc(stamp(r.birth_ms)) + '">'
@@ -271,7 +280,10 @@
                     + '</td>'
                     + '<td class="n">' + Number(r.n_neighbours).toLocaleString() + '</td>'
                     + '<td>' + (r.adsb_hex ? '<span class="chip ok">' + esc(r.adsb_hex) + '</span>' : '<span class="sd-none">none</span>') + '</td>'
-                    + '<td>' + esc(r.track_id) + '</td>'
+                    + '<td>' + esc(r.track_id)
+                    + (joined(r) ? ' <span class="sd-none" title="Joined by its ADS-B identity to the aircraft first tracked as '
+                        + esc(r.stitch_id) + '">of ' + esc(r.stitch_id) + '</span>' : '')
+                    + '</td>'
                     + '<td class="n">#' + r.id + '</td>'
                     + '</tr>';
             }).join('');
@@ -320,14 +332,16 @@
                 el.head.innerHTML = '';
                 return;
             }
-            var r = detail.record;
-            el.head.innerHTML = '<span class="sd-sw lg" style="background:' + opts.colorFor(r.track_id) + '"></span>'
+            var r = detail.record, colour = opts.colorFor(aircraftOf(r));
+            el.head.innerHTML = '<span class="sd-sw lg" style="background:' + colour + '"></span>'
                 + '<h2 title="' + esc(utc(r.birth_ms)) + '">' + esc(stamp(r.birth_ms)) + '</h2>'
-                + '<span class="sd-sub">record #' + r.id + ' &middot; track ' + esc(r.track_id) + '</span>'
+                + '<span class="sd-sub">record #' + r.id + ' &middot; track ' + esc(r.track_id)
+                + (joined(r) ? ' &middot; one aircraft with track ' + esc(r.stitch_id) : '') + '</span>'
                 + (r.adsb_hex ? '<span class="chip ok">ADS-B ' + esc(r.adsb_hex) + '</span>' : '')
                 + (r.complete ? '' : '<span class="chip part" title="The history no longer held every point of this track when it was stored">partial</span>');
-            el.keyTrack.style.background = opts.colorFor(r.track_id);
-            el.keyRing.style.background = opts.colorFor(r.track_id);
+            el.keyTrack.style.background = colour;
+            el.keyRing.style.background = colour;
+            el.keySameDot.style.background = colour;
             paintFacts(r);
             draw();
         }
@@ -338,6 +352,7 @@
             var freq = r.radar && r.radar.center_frequency;
             var nb = r.neighbours || {};
             var others = Object.keys(nb.tracks || {}).length;
+            var same = sameAircraftIds(r).length;
             var lim = r.limit_hz || list.limitHz;
             var facts = [
                 ['Lasted', esc(opts.fmtDur(dur)), (r.n_detections || r.n_points) + ' detections over ' + (r.n_frames || '?') + ' frames'],
@@ -350,6 +365,7 @@
                 ['ADS-B', r.adsb_hex ? esc(r.adsb_hex) : 'none', ''],
                 ['Around it', Number(nb.total || 0).toLocaleString() + ' detections',
                     others + (others === 1 ? ' other track' : ' other tracks')
+                    + (same ? ' (' + same + ' of the same aircraft)' : '')
                     + (nb.stride > 1 ? ', every ' + nb.stride + 'th kept' : '')]
             ];
             el.facts.innerHTML = facts.map(function (f) {
@@ -357,15 +373,22 @@
             }).join('');
         }
 
+        // Neighbouring tracks the tracker joined to this record's aircraft.
+        function sameAircraftIds(r) {
+            var tracks = (r.neighbours || {}).tracks || {}, aircraft = aircraftOf(r);
+            return Object.keys(tracks).filter(function (id) { return sameAircraft(id, tracks[id], aircraft); });
+        }
+
         // The open record's plot. Detections pool into one trace per SNR band
-        // and the other tracks into one, as on the live scope.
+        // and the other tracks into one, as on the live scope. The same
+        // aircraft's other tracks get its colour, each its own line.
         function draw() {
             if (!shown || detail.state !== 'ok') return;
             var r = detail.record, U = opts.units();
             drawnUnits = U.name;
             var lim = r.limit_hz || list.limitHz;
             var nb = r.neighbours || {};
-            var colour = opts.colorFor(r.track_id);
+            var colour = opts.colorFor(aircraftOf(r));
             var traces = [];
 
             var bands = {};
@@ -387,18 +410,28 @@
                     showlegend: false });
             });
 
-            var others = { x: [], y: [], cd: [] };
+            var others = { x: [], y: [], cd: [] }, same = { x: [], y: [], cd: [] };
+            var aircraft = aircraftOf(r);
             Object.keys(nb.tracks || {}).forEach(function (id) {
                 var c = cols(nb.tracks[id]);
-                if (others.x.length) { others.x.push(null); others.y.push(null); others.cd.push(null); }
+                var into = sameAircraft(id, nb.tracks[id], aircraft) ? same : others;
+                if (into.x.length) { into.x.push(null); into.y.push(null); into.cd.push(null); }
                 for (var i = 0; i < c.t.length; i++) {
-                    others.x.push(U.distOf(c.delay[i])); others.y.push(c.doppler[i]); others.cd.push(id);
+                    into.x.push(U.distOf(c.delay[i])); into.y.push(c.doppler[i]); into.cd.push(id);
                 }
             });
+            el.keySame.hidden = !same.x.length;
             if (others.x.length) {
                 traces.push({ type: 'scattergl', mode: 'lines+markers', x: others.x, y: others.y,
                     line: { color: 'rgba(0,0,0,0.18)', width: 1 }, marker: { color: OTHER_TRACK, size: 5 },
                     customdata: others.cd, hovertemplate: '%{customdata}<br>Range: %{x:.2f} ' + U.dist + '<br>Doppler: %{y:.2f} Hz<extra></extra>',
+                    showlegend: false });
+            }
+            if (same.x.length) {
+                traces.push({ type: 'scattergl', mode: 'lines+markers', x: same.x, y: same.y,
+                    line: { color: 'rgba(0,0,0,0.25)', width: 1 }, marker: { color: colour, size: 5, opacity: 0.55 },
+                    customdata: same.cd, hovertemplate: '%{customdata} (same aircraft)<br>Range: %{x:.2f} ' + U.dist
+                        + '<br>Doppler: %{y:.2f} Hz<extra></extra>',
                     showlegend: false });
             }
 
