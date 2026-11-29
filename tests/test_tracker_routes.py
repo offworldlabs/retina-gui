@@ -8,6 +8,7 @@ the URL nodes were bookmarked under keeps working.
 
 import json
 import re
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -608,6 +609,24 @@ def test_the_page_carries_the_wedge_view(app_client):
     assert 'Processed range limit' in body
     assert 'Close-in, overhead' in body
     assert re.search(r'cartoKey: "[^"]*",', body)
+
+
+def test_the_page_groups_a_stitched_aircraft_into_one_row(app_client):
+    """retina-tracker links an aircraft's tracks by meta.stitch_id and the page keys its rows on
+    it, falling back to the track's own id for a tracker that sends none. The grouping lives in
+    the page's script, so this pins the contract it carries. See docs/features/tracker.md#stitched-tracks."""
+    body = app_client.get('/tracker').get_data(as_text=True)
+    assert "return (meta && meta.stitch_id) || id;" in body
+    assert "getTrack: chainTrack," in body
+    assert 'id="sdKeySame" hidden' in body
+
+
+def test_stored_detections_colours_a_record_by_its_aircraft():
+    """A stored record and its neighbours carry stitch_id too; Stored Detections colours by it,
+    as the rail does, so one aircraft is one colour on both. See docs/features/tracker.md#stitched-tracks."""
+    script = (Path(__file__).parent.parent / "static" / "tracker-stored.js").read_text()
+    assert "function aircraftOf(r) { return r.stitch_id || r.track_id; }" in script
+    assert "opts.colorFor(r.track_id)" not in script
 
 
 # ── units ───────────────────────────────────────────────────────────────────

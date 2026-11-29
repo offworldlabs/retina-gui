@@ -208,6 +208,7 @@
 .sd-key i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #6b7280; }
 .sd-key i.ring { background: #6b7280; box-shadow: 0 0 0 2px #b45309; }
 .sd-key i.other { background: rgba(107,114,128,0.6); width: 7px; height: 7px; }
+.sd-key i.same { width: 7px; height: 7px; opacity: 0.55; }
 .sd-key i.lim { width: 18px; height: 0; border-radius: 0; background: none; border-top: 1.5px dashed rgba(161,98,7,0.85); }
 .sd-facts { margin: 0; border: 1px solid var(--color-border-light); border-radius: 8px; background: var(--color-bg-warm); }
 .sd-facts div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px;
@@ -488,6 +489,7 @@
             <div class="sd-key">
               <span><i id="sdKeyTrack"></i>This track</span>
               <span><i class="ring" id="sdKeyRing"></i>Detections beyond the limit</span>
+              <span id="sdKeySame" hidden><i class="same" id="sdKeySameDot"></i>The same aircraft, another track</span>
               <span><i class="other"></i>Other tracks</span>
               <span><span class="snr-ramp" aria-hidden="true"></span>Every other detection, by SNR</span>
               <span><i class="lim"></i>Storage limit</span>
@@ -1034,32 +1036,79 @@
 
     // ── Track summaries for the rail ─────────────────────────────────────
 
+    // One row per aircraft. retina-tracker gives every track of a stitched
+    // aircraft the same meta.stitch_id; a tracker older than stitching sends
+    // none, and then every track is its own row.
+    // See docs/features/tracker.md#stitched-tracks
+    function chainOf(id) {
+        var meta = store.tracks[id].meta;
+        return (meta && meta.stitch_id) || id;
+    }
+
+    var chains = {};   // row id -> its row, rebuilt by every summarise()
+
     function summarise() {
-        return Object.keys(store.tracks).map(function (id) {
+        var rows = {};
+        Object.keys(store.tracks).forEach(function (id) {
             var trk = store.tracks[id];
             var meta = trk.meta || {};
-            var peak = 0, dmin = Infinity, dmax = -Infinity, kmin = Infinity, kmax = -Infinity;
+            var key = chainOf(id);
+            var r = rows[key] || (rows[key] = {
+                id: key, ids: [], n: 0, peak: 0,
+                dmin: Infinity, dmax: -Infinity, kmin: Infinity, kmax: -Infinity,
+                first: Infinity, last: 0, shadowPts: 0,
+                meta: { stitch_id: key, adsb_hex: null, is_anomalous: false, length: 0,
+                        max_velocity_ms: 0, anomaly_types: [] }
+            });
+            r.ids.push(id);
             for (var i = 0; i < trk.snr.length; i++) {
-                if (trk.snr[i] > peak) peak = trk.snr[i];
-                if (trk.doppler[i] < dmin) dmin = trk.doppler[i];
-                if (trk.doppler[i] > dmax) dmax = trk.doppler[i];
-                if (trk.delay[i] < kmin) kmin = trk.delay[i];
-                if (trk.delay[i] > kmax) kmax = trk.delay[i];
+                if (trk.snr[i] > r.peak) r.peak = trk.snr[i];
+                if (trk.doppler[i] < r.dmin) r.dmin = trk.doppler[i];
+                if (trk.doppler[i] > r.dmax) r.dmax = trk.doppler[i];
+                if (trk.delay[i] < r.kmin) r.kmin = trk.delay[i];
+                if (trk.delay[i] > r.kmax) r.kmax = trk.delay[i];
             }
-            return {
-                id: id,
-                meta: meta,
-                n: trk.t.length,
-                peak: peak,
-                dmin: dmin,
-                dmax: dmax,
-                kmin: kmin,
-                kmax: kmax,
-                first: trk.t.length ? trk.t[0] : 0,
-                last: trk.t.length ? trk.t[trk.t.length - 1] : 0,
-                dur: trk.t.length ? (trk.t[trk.t.length - 1] - trk.t[0]) / 1000 : 0
-            };
+            if (trk.t.length) {
+                r.first = Math.min(r.first, trk.t[0]);
+                r.last = Math.max(r.last, trk.t[trk.t.length - 1]);
+            }
+            r.n += trk.t.length;
+            r.shadowPts += (meta.shadow_fraction || 0) * trk.t.length;
+            var m = r.meta;
+            if (meta.adsb_hex) m.adsb_hex = meta.adsb_hex;
+            if (meta.is_anomalous) m.is_anomalous = true;
+            (meta.anomaly_types || []).forEach(function (a) {
+                if (m.anomaly_types.indexOf(a) < 0) m.anomaly_types.push(a);
+            });
+            m.length += meta.length != null ? meta.length : trk.t.length;
+            m.max_velocity_ms = Math.max(m.max_velocity_ms, meta.max_velocity_ms || 0);
         });
+        chains = rows;
+        return Object.keys(rows).map(function (key) {
+            var r = rows[key];
+            r.ids.sort(function (a, b) {
+                return (store.tracks[a].t[0] || 0) - (store.tracks[b].t[0] || 0);
+            });
+            if (r.first === Infinity) r.first = 0;
+            r.dur = (r.last - r.first) / 1000;
+            r.meta.shadow_fraction = r.n ? r.shadowPts / r.n : 0;
+            return r;
+        });
+    }
+
+    // A row's tracks as one record in time order, for the wedge view. `ids`
+    // lets the wedge fetch each track's arcs.
+    function chainTrack(key) {
+        var r = chains[key];
+        if (!r) return store.tracks[key];
+        if (r.ids.length === 1) return store.tracks[r.ids[0]];
+        var out = { t: [], delay: [], doppler: [], snr: [], lat: [], lon: [], meta: r.meta, ids: r.ids };
+        r.ids.forEach(function (id) {
+            var trk = store.tracks[id];
+            appendCols(out, trk);
+            if (!trk.lat) trk.t.forEach(function () { out.lat.push(null); out.lon.push(null); });
+        });
+        return out;
     }
 
     function ordered(rows) {
@@ -1110,6 +1159,11 @@
         var m = r.meta;
         var out = '<div class="trk-detail">';
         out += '<div>first <b>' + clockOf(r.first) + '</b> &middot; last <b>' + clockOf(r.last) + '</b></div>';
+        if (r.ids.length > 1) {
+            out += '<div>joined from <b>' + r.ids.length + ' tracks</b>: ' + r.ids.map(function (id) {
+                return esc(id) + ' (' + clockOf(store.tracks[id].t[0]) + ')';
+            }).join(', ') + '</div>';
+        }
         out += '<div>length <b>' + (m.length != null ? m.length : r.n) + '</b>'
              + ' &middot; peak velocity <b>' + U.fmtSpeedMps(m.max_velocity_ms || 0) + '</b></div>';
         out += '<div>shadow fraction <b>' + (m.shadow_fraction || 0).toFixed(2) + '</b></div>';
@@ -1123,6 +1177,11 @@
     function chipsHtml(r) {
         var chips = '';
         if (r.meta.adsb_hex) chips += '<span class="chip ok">ADS-B ' + esc(r.meta.adsb_hex) + '</span>';
+        if (r.ids.length > 1) {
+            chips += '<span class="chip" title="One aircraft that the tracker followed as '
+                   + r.ids.length + ' tracks and joined again by its ADS-B identity.">'
+                   + r.ids.length + ' tracks joined</span>';
+        }
         if (outside[r.id]) {
             chips += '<span class="chip oov" title="Has a point outside the narrow Doppler or delay range.">'
                    + 'Outside view</span>';
@@ -1306,8 +1365,11 @@
             rows.forEach(function (r) {
                 if (state.hidden[r.id]) return;
                 if (r.id === state.hover) { hovered = r; return; }
+                // Each track of a row is its own line (pushTrack breaks
+                // between them), so nothing is drawn across a gap.
                 var hue = hueFor(r.id);
-                pushTrack(bins[hue] || (bins[hue] = emptyBin()), r.id, store.tracks[r.id]);
+                var bin = bins[hue] || (bins[hue] = emptyBin());
+                r.ids.forEach(function (id) { pushTrack(bin, r.id, store.tracks[id]); });
             });
             Object.keys(bins).forEach(function (hue) {
                 traces.push(trackTrace(bins[hue], 'hsl(' + hue + ',58%,42%)', trackOpacity()));
@@ -1316,7 +1378,7 @@
             // one thing a shared trace cannot single out, so it gets its own.
             if (hovered) {
                 var solo = emptyBin();
-                pushTrack(solo, hovered.id, store.tracks[hovered.id]);
+                hovered.ids.forEach(function (id) { pushTrack(solo, hovered.id, store.tracks[id]); });
                 traces.push(trackTrace(solo, colorFor(hovered.id), 1));
             }
         }
@@ -1436,14 +1498,15 @@
                 if (state.dtracks === 'slow' && (r.meta.max_velocity_ms || 0) >= state.slowMs) return;
                 if (r.id === state.hover) { hovered = r; return; }
                 var hue = hueFor(r.id);
-                pushFading(tbins[hue] || (tbins[hue] = pts()), r.id, store.tracks[r.id]);
+                var bin = tbins[hue] || (tbins[hue] = pts());
+                r.ids.forEach(function (id) { pushFading(bin, r.id, store.tracks[id]); });
             });
             Object.keys(tbins).forEach(function (hue) {
                 traces.push(fadingTrackTrace(tbins[hue], 'hsl(' + hue + ',58%,42%)', isolating() ? 0.09 : 1));
             });
             if (hovered) {
                 var solo = pts();
-                pushFading(solo, hovered.id, store.tracks[hovered.id]);
+                hovered.ids.forEach(function (id) { pushFading(solo, hovered.id, store.tracks[id]); });
                 traces.push(fadingTrackTrace(solo, colorFor(hovered.id), 1));
             }
         }
@@ -1818,7 +1881,7 @@
         cartoKey: {{ carto_api_key|default('')|tojson }},
         colorFor: colorFor,
         fmtDur: fmtDur,
-        getTrack: function (id) { return store.tracks[id]; },
+        getTrack: chainTrack,
         nowMs: function () { return lastTs; },
         windowS: function () { return state.window; }
     });
@@ -1846,6 +1909,8 @@
             plot: document.getElementById('sdPlot'),
             keyTrack: document.getElementById('sdKeyTrack'),
             keyRing: document.getElementById('sdKeyRing'),
+            keySame: document.getElementById('sdKeySame'),
+            keySameDot: document.getElementById('sdKeySameDot'),
             facts: document.getElementById('sdFacts')
         },
         colorFor: colorFor,
