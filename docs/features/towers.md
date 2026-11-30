@@ -44,10 +44,13 @@ picker on `/config` and as Auto-Calibrate's alternate-tower list.
 
 The response is returned to the browser unchanged, so the wizard's map and table can show
 every tower the service found. Separately, the towers are screened (see
-[Screening cached towers](#screening-cached-towers)) and the first `MAX_CACHED_TOWERS` (5) are
-written to the cache, unless the request carries `cache: false`. The service already ranks
-best-first, and the cache only backs a dropdown and a manage list, which stay usable only when
-short. A failed cache write is logged and does not fail the search.
+[Screening cached towers](#screening-cached-towers)) and up to `MAX_CACHED_TOWERS` (5) are
+written to the cache (see [Which towers are kept by default](#which-towers-are-kept-by-default)),
+unless the request carries `cache: false`. The cache only backs a dropdown and a manage list,
+which stay usable only when short. A failed cache write is logged and does not fail the search.
+
+`limit` is passed through. The wizard sends 200, the most the service returns, so its list is
+every tower in range; a caller that sends none gets the service's default slice.
 
 The wizard's tower step always sends `cache: false`: it owns the list it keeps and saves it
 through `/towers/cache/set` (see [Choosing what to cache](#choosing-what-to-cache)). Caching on
@@ -61,6 +64,27 @@ and drops the rest before ranking (its `process_and_rank`, the `measured` filter
 sweep did not reach is not in the response at all, which is why the wizard offers a second,
 location-only search. See
 [setup-wizard.md](setup-wizard.md#towers-the-sweep-did-not-measure).
+
+## Which towers are kept by default
+
+`_default_cached()` picks what a search caches by itself, and the wizard's `defaultKeep` in
+`setup.js` picks what starts ticked there. They are one rule in two places:
+
+- the highest-ranked towers rated **Good** (detect area of `DEFAULT_KEEP_GOOD_AREA_KM2`, 2,000
+  km², or more), in the service's order;
+- then towers **Worth testing** (`DEFAULT_KEEP_TESTING_AREA_KM2`, 500 km², up to 2,000) if there
+  are fewer than `MAX_CACHED_TOWERS` Good ones;
+- never a tower below that.
+
+It was the first five by rank. The service spreads its rank across sites, so a tower it ranks
+near the top can still have almost no detect area, and Auto-Calibrate tries the cached towers
+as its alternates: each weak one cost it a pass. If no tower reaches 500 km², the search leaves
+the saved list alone, as a search that finds no towers always has. A service that sends no
+detect area for any tower keeps its first five, as before.
+
+The two thresholds are the wizard's tier boundaries (`GOOD_AREA_KM2`, `TESTING_AREA_KM2` in
+`setup.js`) and tower-finder's own (`frontend/src/utils/rankTier.ts`). A test pins the page's
+against the route's; nothing pins either against tower-finder's, so change all three together.
 
 ## Choosing what to cache
 
@@ -280,5 +304,6 @@ What it does not do:
 | `ELEVATION_TIMEOUT_S` | 15 s | One cached upstream lookup, and nothing waits on the result. |
 | `GEOCODE_QUERY_MAX_LENGTH` | 200 | Mirrors the upstream's `AddressQuery` bound. |
 | `MAX_CACHED_TOWERS` | 5 | Keeps the preset dropdown and manage list usable. |
+| `DEFAULT_KEEP_GOOD_AREA_KM2`, `DEFAULT_KEEP_TESTING_AREA_KM2` | 2,000 and 500 km² | The detect area a tower needs to be kept by default. See [Which towers are kept by default](#which-towers-are-kept-by-default). |
 | `MAX_CACHED_TOWERS_BY_HAND` | 10 | The most the wizard's Keep column accepts. |
 | Spectrum SSE | 5 s connect, no read timeout | The scan stream is long-lived. On failure the proxy emits one `{"type":"error"}` message. |

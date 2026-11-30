@@ -12,6 +12,12 @@ bp = Blueprint('towers', __name__, url_prefix='/towers')
 # The finder ranks best-first; only the best few back /config's preset picker.
 # See docs/features/towers.md#tower-search
 MAX_CACHED_TOWERS = 5
+# Detect area, km2, a tower needs to be kept by default: at or above the
+# first it is rated Good, at or above the second Worth testing. Must match
+# GOOD_AREA_KM2 and TESTING_AREA_KM2 in static/setup.js.
+# See docs/features/towers.md#which-towers-are-kept-by-default
+DEFAULT_KEEP_GOOD_AREA_KM2 = 2000
+DEFAULT_KEEP_TESTING_AREA_KM2 = 500
 # The most an owner may tick by hand on the wizard's tower step.
 # See docs/features/towers.md#choosing-what-to-cache
 MAX_CACHED_TOWERS_BY_HAND = 10
@@ -59,6 +65,26 @@ def _cacheable_towers(towers):
             "unusable coordinates before caching"
         )
     return kept
+
+
+def _default_cached(towers):
+    """The towers a search caches by itself: the best few worth trying.
+
+    Rated Good first, then Worth testing, never one rated below that, in the
+    finder's own order. A finder that sends no detect area keeps its first
+    few, as before. Auto-Calibrate tries what is cached, so a weak tower here
+    costs it time. See docs/features/towers.md#which-towers-are-kept-by-default.
+    """
+
+    def area(tower):
+        value = tower.get("expected_area_km2")
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    if all(area(t) is None for t in towers):
+        return towers[:MAX_CACHED_TOWERS]
+    good = [t for t in towers if (area(t) or 0) >= DEFAULT_KEEP_GOOD_AREA_KM2]
+    testing = [t for t in towers if DEFAULT_KEEP_TESTING_AREA_KM2 <= (area(t) or 0) < DEFAULT_KEEP_GOOD_AREA_KM2]
+    return (good + testing)[:MAX_CACHED_TOWERS]
 
 
 @bp.route("/search", methods=["POST"])
@@ -119,9 +145,12 @@ def search():
         # saves it through /towers/cache/set; caching here would replace the
         # owner's picks on every search. Defaults on for any older page.
         # See docs/features/towers.md#choosing-what-to-cache
-        if towers and body.get("cache", True) is not False:
+        # Nothing worth keeping leaves the saved list alone, as a search
+        # that finds no towers always has.
+        keep = _default_cached(towers)
+        if keep and body.get("cache", True) is not False:
             try:
-                device_state.save_towers_cache(body["lat"], body["lon"], towers[:MAX_CACHED_TOWERS])
+                device_state.save_towers_cache(body["lat"], body["lon"], keep)
             except Exception as e:
                 app.logger.warning(f"Failed to cache tower search results: {e}")
         return jsonify(result)
