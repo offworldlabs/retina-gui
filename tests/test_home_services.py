@@ -20,3 +20,73 @@ def test_the_tracker_card_says_how_much_it_keeps(app_client):
     body = app_client.get("/?demo=1").data.decode()
     tracker = body.split('<div class="svc-name">Tracker</div>')[1].split("</a>")[0]
     assert "Live &amp; 4hr Track Data" in tracker
+
+
+# ── The node identifier card's dashboard link ──────────────────
+
+class FakeTelemetry:
+    def __init__(self, status):
+        self.status = status
+
+    def read(self):
+        return self.status
+
+
+def status(node_ref, state="streaming", stale=False):
+    return {"state": state, "detail": None, "node_ref": node_ref, "node_id": "ret7a000001",
+            "stale": stale, "last_report": None, "claim": None}
+
+
+def home(app_client, monkeypatch, telemetry):
+    import app as app_module
+    monkeypatch.setattr(app_module, "telemetry_status", FakeTelemetry(telemetry))
+    return app_client.get("/").data.decode()
+
+
+def dashboard_link(body):
+    found = re.search(r'<a id="nodeDashboardLink"[^>]*>', body)
+    return found.group(0) if found else None
+
+
+def test_the_identifier_card_links_to_this_node_on_the_dashboard(app_client, monkeypatch):
+    """The owner had to copy the identifier and go looking for it."""
+    link = dashboard_link(home(app_client, monkeypatch, status("ndexample0000001")))
+    assert 'href="https://app.retina.fm/nodes/ndexample0000001"' in link
+    assert 'target="_blank"' in link and 'rel="noopener"' in link
+
+
+def test_the_identifier_is_still_plain_text_to_copy(app_client, monkeypatch):
+    body = home(app_client, monkeypatch, status("ndexample0000001"))
+    assert re.search(r'font-family:var\(--font-mono\);">ndexample0000001</div>', body)
+
+
+def test_a_node_that_has_stopped_reporting_keeps_its_link(app_client, monkeypatch):
+    """The reference never expires, and this is when the server's view of
+    the node is most wanted."""
+    body = home(app_client, monkeypatch, status("ndexample0000001", stale=True))
+    assert "/nodes/ndexample0000001" in dashboard_link(body)
+
+
+def test_no_identifier_no_link(app_client, monkeypatch):
+    body = home(app_client, monkeypatch, status(None, state="registering"))
+    assert "This node has no identifier yet" in body
+    assert dashboard_link(body) is None
+    assert "/nodes/None" not in body
+
+
+def test_no_telemetry_package_no_card_and_no_link(app_client, monkeypatch):
+    body = home(app_client, monkeypatch, None)
+    assert "Node identifier" not in body
+    assert dashboard_link(body) is None
+
+
+def test_the_link_uses_the_same_site_as_the_banner_button():
+    from routes.fleet import DASHBOARD_URL, node_dashboard_url
+    assert node_dashboard_url("ndexample0000001") == DASHBOARD_URL + "/nodes/ndexample0000001"
+    assert node_dashboard_url(None) is None and node_dashboard_url("") is None
+
+
+def test_an_unexpected_reference_cannot_change_the_address():
+    """The reference comes from the server, but it is put into a path."""
+    from routes.fleet import DASHBOARD_URL, node_dashboard_url
+    assert node_dashboard_url("nd/../x?y=1#z") == DASHBOARD_URL + "/nodes/nd%2F..%2Fx%3Fy%3D1%23z"

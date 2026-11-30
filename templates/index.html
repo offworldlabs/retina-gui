@@ -85,7 +85,12 @@
 
             {% if telemetry.node_ref %}
             <div class="svc-desc" style="font-weight:600;color:var(--ink);font-family:var(--font-mono);">{{ telemetry.node_ref }}</div>
-            <div class="svc-desc">Use this to find your node's data.</div>
+            {# The identifier stays plain text so it can be selected and
+               copied; the link sits under it. A new tab, because the
+               dashboard is another site with its own sign-in.
+               See docs/features/device-state-and-telemetry.md#the-node-identifier-links-to-the-dashboard #}
+            <div class="svc-desc">Use this to find your node's data.
+                <a id="nodeDashboardLink" href="{{ node_dashboard_url }}" target="_blank" rel="noopener" style="color:var(--accent);white-space:nowrap;">Open this node on the dashboard &#8599;</a></div>
             {% else %}
             <div class="svc-desc">This node has no identifier yet. One is assigned once it registers.</div>
             {% endif %}
