@@ -586,6 +586,12 @@ dropped), with a link back to the swept list. The location-only list ranks by th
 than by what the site heard, so the swept list stays the default. The frequency-match tick in
 the Freq column is the finder's `frequency_matched`, which only the swept search sets.
 
+Both searches send `limit: 200`, the most the finder returns. Without a limit it answers with
+its own default slice (100 as configured today), so "every tower near you" was not every tower.
+Where more than 200 are in range the finder says so in `query.total`, and the note above the map
+adds "Showing the top 200 of N towers in range" rather than letting a capped list pass for a
+complete one. A finder that predates `query.total` adds nothing.
+
 Each search resets the results first (`resetResults`): Leaflet refuses to initialise a map on a
 container it already owns, and the second search on one entry is a real case now.
 
@@ -599,17 +605,26 @@ send `cache: false`, and every change posts the whole kept set to `/towers/cache
 are kept, how many the owner added on the Configuration page, or why a tick was refused.
 
 - **Where the list starts.** If a list is saved for this search position (a reload, or a re-run
-  at the same point), it starts from that, Configuration page edits included. Otherwise the
-  finder's best `MAX_CACHED_TOWERS` start ticked, and the page saves them at once.
+  at the same point), it starts from that, Configuration page edits included. Otherwise up to
+  `MAX_CACHED_TOWERS` start ticked, and the page saves them at once: the highest-ranked towers
+  rated Good, then Worth testing if there are not enough, and never one rated Unlikely usable
+  (`defaultKeep`; the tiers are under [Tower presentation](#tower-presentation)). It used to be
+  the first five by rank whatever their rating, and Auto-Calibrate tries the kept towers, so a
+  tower nothing would be detected on cost it a pass. If no tower is rated Good or Worth testing,
+  none starts ticked and the note says so; the owner can still tick any of them. A finder
+  that sends no detect area gets the old rule, its first few. The route applies the same rule to
+  a search that caches by itself (see [towers.md](towers.md#which-towers-are-kept-by-default)).
 - **Picks outlive a search.** "Show every tower near you" and going back keep the owner's picks.
   A tower is matched by callsign and frequency, because the two lists hold different copies of
   the same tower. A kept tower that is not in the list on screen stays kept.
 - **Hand-added towers** (`source: manual`, from the Configuration page) are kept as they are,
   wherever the search position is. They are not shown or ticked here, and they do not count
   toward the ceiling.
-- **The chosen tower is always kept.** Unticking it is refused, and choosing an unkept tower
-  ticks it, because it is the one preset the node is about to run on. If that would pass the
-  ceiling, the lowest-ranked pick is dropped and the status says which.
+- **Choosing a tower and keeping it are separate.** Clicking a row chooses the tower the node
+  will run on and leaves the ticks alone; the chosen tower ticks and unticks like any other. It
+  used to be ticked on choosing, dropping the lowest-ranked pick at the ceiling, and unticking
+  it was refused, which read as a stuck tick. Nothing depends on the chosen tower being cached:
+  Auto-Calibrate takes the configured tower from the node's settings, not from this list.
 - **At most `MAX_CACHED_TOWERS_BY_HAND`** finder towers may be ticked, so the preset picker stays
   short. The page reads the number from the template, so it cannot drift from the route's.
 - **A failed save puts the ticks back** to the last list the node accepted and says so, so the
@@ -621,23 +636,45 @@ The tick is its own control: clicking it does not also select the row.
 
 ### Tower presentation
 
-The table columns and their order follow tower-finder's own results table, so a tower reads the
-same on both surfaces. Detect Area sits beside the rank because the ranking is built on it. The
-`hide-mobile` class is ours: tower-finder renders the table on a desk, the wizard may be on a
-phone in a field, and sixteen columns do not fit. What survives on mobile is what a choice is
-actually made on.
+The table follows tower-finder's own results table, so a tower reads the same on both surfaces:
+its columns and their order, its tiers, its ERP figure, its sorting and the notes beneath it.
+What is ours is the **Keep** column in front and the `hide-mobile` class: tower-finder renders
+the table on a desk, the wizard may be on a phone in a field, and eighteen columns do not fit.
+
+The order is Keep, #, Rank Tier, Callsign, Freq, Band, Detect Area, EIRP, ERP, Rx Power, Point,
+then Location, Lat, Long, Altitude, Ant. Height, Distance and Bearing: what to pick, what it is,
+how good and how strong, where to aim, and last where the tower stands, which the map already
+shows. A phone keeps Keep, #, Rank Tier, Callsign, Freq, Band, Detect Area, Point and Distance.
+The headings are markup in `_towers.html` and the cells are a string in `renderRows`, so the two
+are kept in the same order by hand, and a test pins it.
 
 The helpers at the top of `setup.js` are ports of tower-finder's `frontend/src/utils/rankTier.ts`,
-`format.ts` and `basemap.ts`, kept as close to the originals as ES5 allows, because they are the
-only place the two surfaces could drift.
+`format.ts`, `sortTowers.ts` and `basemap.ts`, kept as close to the originals as ES5 allows,
+because they are the only place the two surfaces could drift.
 
 - `isNum` is `Number.isFinite` without ES6. The global `isFinite` coerces, so a string would
   pass every guard.
-- `rankTier` places a tower in one of five tiers (Best to Worst) by its quintile of rank within
-  the returned list. It is derived from rank, not from `expected_area_km2`: the finder ranks with
-  diversity folded in (`query.ranking` is `expected_area_mmr`), so a tower with the larger area
-  can sit below one with a smaller area, and a tier taken from rank can never contradict the #
-  beside it. It is relative to the list so a short list still spreads across the ramp.
+- `rankTier` places a tower in one of three tiers by its detect area alone: **Good** at 2,000 km²
+  or more, **Worth testing** from 500, **Unlikely usable** below that (`GOOD_AREA_KM2`,
+  `TESTING_AREA_KM2`). A tower with no detect area, from an older finder, gets no tier at all.
+  This reverses an earlier decision. The tier used to be the quintile of the rank within the
+  returned list, taken from rank on purpose so that it could never contradict the # beside it,
+  since the finder ranks with diversity folded in (`query.ranking` is `expected_area_mmr`) and a
+  larger area can sit below a smaller one. That reasoning still holds, and a tower ranked third
+  can now read Unlikely usable. It was given up because a relative tier called a fifth of any
+  list Best: with every tower in range listed that is forty towers, most of them unusable, and
+  a site with nothing usable still showed a full ramp of green. The rank says which to try
+  first; the tier says whether it is worth trying.
+- `erpDbmFromEirp` and `formatPowerWatts` give the **ERP** column: the EIRP less the dipole's
+  2.15 dB, in the watts a licence quotes (87.5 dBm EIRP is 343 kW ERP). It is the same signal
+  against a different reference antenna, so it is worked out on the page and sorts as the EIRP
+  does. Where the finder fell back on a placeholder EIRP the ERP is that placeholder's too.
+- `sortTowers` and `TOWER_SORTS` sort the rows when a heading is clicked: names and positions
+  smallest first, magnitudes largest first, a second click reverses, rows with no value last
+  both ways, ties in rank order. Each heading carries `data-sort`, the `TOWER_SORTS` entry it
+  sorts by; Rank Tier sorts by rank and leaves the arrow on #. Keep does not sort. Sorting
+  redraws only the rows (`renderRows`), never the map, and a new search opens in rank order.
+  Clicking a row still chooses that tower: the heading is a button of its own.
 - `bearingCardinal` names a 16-point compass direction. The finder sends a cardinal for
   `bearing_deg` but not for `best_azimuth_deg`, so the pointing advice is named here from the
   same table as `bearing_to_cardinal` in tower-finder's `tower_ranking.py`. Keep them in step.
@@ -650,17 +687,23 @@ only place the two surfaces could drift.
 
 Other rendering details:
 
+- Under the table, one sentence says every figure is an estimate and what moves the real ones
+  (terrain, weather, the transmitter's antenna, noise), then EIRP and ERP are defined, one per
+  row. Measured power at a real site sat 20 to 50 dB below the estimates, and the caution comes
+  before the definitions because it qualifies both. The same text is under tower-finder's table.
 - The summary shows towers found, the best tower's detectable area, the bands, and the top pick.
   The detect area tile replaced an "Ideal Range" tile that counted `distance_class === 'Ideal'`
   and read 0 once the finder stopped sending that field.
 - The search circle uses the `radius_km` the finder reports (80 km if absent), so it matches the
   area the list covers.
 - Markers get `zIndexOffset` from rank. Co-located stations share a mast and a position, Leaflet
-  gives them equal z-indexes, and DOM order would otherwise paint the worst-ranked on top.
-- Band and rank chips are CSS classes (`.tower-badge.band-*`, `.tower-badge.rank-*` in
-  `common.css`). Marker icons take a colour instead, because they are inline styles inside a
-  `divIcon`, one of the few places a `var()` still resolves (the same approach as tower-finder's
-  `TowerMap`).
+  gives them equal z-indexes, and DOM order would otherwise paint the worst-ranked on top. The
+  marker of a hovered row is raised above them all until the pointer leaves.
+- Band and tier chips are CSS classes (`.tower-badge.band-*`, `.tower-badge.rank-*` in
+  `common.css`); the three tiers use steps 1, 3 and 5 of the five-step ramp, so the last reads
+  as set aside rather than as a warning. Marker icons take a colour instead, because they are
+  inline styles inside a `divIcon`, one of the few places a `var()` still resolves (the same
+  approach as tower-finder's `TowerMap`).
 
 ### Basemap key
 

@@ -28,48 +28,82 @@
 
         {# The Keep column. Ticked towers are what this node caches as presets
            (Cached Towers on the Configuration page). The finder's best few are
-           ticked to begin with, the chosen tower is always kept, and every
-           change is saved at once. See docs/features/setup-wizard.md#cached-towers #}
+           ticked to begin with, choosing a tower does not change the ticks,
+           and every change is saved at once. See docs/features/setup-wizard.md#cached-towers #}
         <p id="towerCacheNote" style="font-size:12.5px;color:var(--ink-3);margin:12px 0 0;">
             <strong>Keep</strong> marks the towers saved on this node as presets, so you can
             switch between them later under Cached Towers on the Configuration page.
-            The best <span id="towerCacheDefault"></span> are kept to begin with; tick or
-            untick to change the list. <span id="towerCacheStatus"></span>
+            <span id="towerCacheDefault"></span> <span id="towerCacheStatus"></span>
+            Click a row to choose the tower this node will use; that is separate from the
+            Keep ticks. Click a column heading to sort.
         </p>
 
         <div style="overflow-x:auto;margin-top:10px;">
             <table class="tower-table">
-                {# Columns follow tower-finder's results table; Keep and
-                   hide-mobile are ours.
+                {# Columns, tiers and the notes below follow tower-finder's
+                   results table; Keep and hide-mobile are ours. data-sort names
+                   the entry in setup.js's TOWER_SORTS a heading sorts by.
                    See docs/features/setup-wizard.md#tower-presentation #}
+                {% macro sort_th(label, key, title=None, mobile=True, alias=False) -%}
+                <th data-sort="{{ key }}"{% if alias %} data-sort-alias{% endif %}{% if not mobile %} class="hide-mobile"{% endif %}{% if title %} title="{{ title }}"{% endif %}><button type="button" class="tower-sort">{{ label|safe }}<span class="sort-arrow" aria-hidden="true"></span></button></th>
+                {%- endmacro %}
                 <thead>
                     <tr>
                         <th title="Save this tower on the node as a preset">Keep</th>
-                        <th>#</th>
-                        <th>Detect Area (km&sup2;)</th>
-                        <th>Point</th>
-                        <th>Callsign</th>
-                        <th class="hide-mobile">Location</th>
-                        <th class="hide-mobile">Lat</th>
-                        <th class="hide-mobile">Long</th>
-                        <th class="hide-mobile">Altitude (m)</th>
-                        <th class="hide-mobile">Ant. Height (m)</th>
-                        <th>Freq (MHz)</th>
-                        <th>Band</th>
-                        <th class="hide-mobile">EIRP</th>
-                        <th>Distance</th>
-                        <th class="hide-mobile">Bearing</th>
-                        <th class="hide-mobile">Rx Power</th>
-                        <th>Rank Tier</th>
+                        {{ sort_th('#', 'rank', "Rank: the tower finder's order, best illuminator first") }}
+                        {{ sort_th('Rank Tier', 'rank', 'From the detect area: Good at 2,000 km² or more, Worth testing from 500, Unlikely usable below that.', alias=True) }}
+                        {{ sort_th('Callsign', 'callsign') }}
+                        {{ sort_th('Freq (MHz)', 'frequency') }}
+                        {{ sort_th('Band', 'band') }}
+                        {{ sort_th('Detect Area (km&sup2;)', 'area', 'Modelled area over which an aircraft would be detected using this tower') }}
+                        {{ sort_th('EIRP', 'eirp', 'Effective isotropic radiated power: the power an antenna radiating equally in every direction would need to look as strong as this tower does in its main beam.', mobile=False) }}
+                        {{ sort_th('ERP', 'erp', 'Effective radiated power: the same signal measured against a dipole antenna. This is the figure the licence states.', mobile=False) }}
+                        {{ sort_th('Rx Power', 'rxPower', "Modelled power of the tower's direct signal at your antenna", mobile=False) }}
+                        {{ sort_th('Point', 'point', 'Where to aim the surveillance antenna for that area') }}
+                        {{ sort_th('Location', 'location', mobile=False) }}
+                        {{ sort_th('Lat', 'latitude', mobile=False) }}
+                        {{ sort_th('Long', 'longitude', mobile=False) }}
+                        {{ sort_th('Altitude (m)', 'altitude', mobile=False) }}
+                        {{ sort_th('Ant. Height (m)', 'antennaHeight', mobile=False) }}
+                        {{ sort_th('Distance', 'distance') }}
+                        {{ sort_th('Bearing', 'bearing', mobile=False) }}
                     </tr>
                 </thead>
                 <tbody id="towerTableBody"></tbody>
             </table>
         </div>
 
+        {# The same disclaimer and definitions as under tower-finder's table.
+           See docs/features/setup-wizard.md#tower-presentation #}
+        <p class="tower-disclaimer">
+            Every figure here is an estimate: the power actually received can differ drastically with
+            terrain, weather, the direction the transmitter&rsquo;s antenna favours, local noise and
+            other conditions at the site.
+        </p>
+        <dl class="tower-notes">
+            <div>
+                <dt>EIRP</dt>
+                <dd>Effective isotropic radiated power. A broadcast antenna focuses its power toward the
+                    horizon, so in that direction the tower looks far stronger than its transmitter is.
+                    EIRP is the power an antenna radiating equally in every direction would need to look
+                    as strong. It is the figure the ranking uses. 60 dBm is 1 kW; 90 dBm is 1 MW.</dd>
+            </div>
+            <div>
+                <dt>ERP</dt>
+                <dd>Effective radiated power. The same signal, measured against a dipole antenna instead.
+                    It is the figure a station is licensed at and quotes (&ldquo;a 50 kW station&rdquo;).
+                    EIRP is always 1.64 &times; ERP (2.15 dB more).</dd>
+            </div>
+        </dl>
+
+        {# The chosen tower, said in words: the highlighted row alone did not
+           tell an owner that this is what Save & Continue configures.
+           See docs/features/setup-wizard.md#cached-towers #}
         <div id="selectedTowerCard" class="selected-tower-card" style="display:none;">
+            <div class="tower-lead">This node will be set to use</div>
             <div class="tower-name"  id="selectedTowerName"></div>
             <div class="tower-detail" id="selectedTowerDetail"></div>
+            <div class="tower-detail">Save &amp; Continue configures the node with this tower. To use a different one, click its row.</div>
         </div>
 
         {# Filled by renderAntennaGuide in setup.js once a tower is selected.
