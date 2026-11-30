@@ -387,9 +387,50 @@ class TestFilters:
         js = setup_js()
         start = js.index("function wireFilter(")
         body = js[start:js.index("wireFilter('calWizDabNotch'", start)]
-        assert "el('calWizStartBtn').disabled = true;" in body
+        assert body.index('filtersBusy = true;') < body.index('syncHeld();') < body.index("postJSON('/set-up/filters'")
         assert 'CAL.pollApply(' in body
-        assert 'if (filtersBusy) return;' in js
+        held = js[js.index('function syncHeld()'):js.index('function applyLabel(')]
+        assert 'var held = filtersBusy || applyWait;' in held
+        assert "el('calWizStartBtn').disabled = held;" in held
+        assert 'if (filtersBusy || applyWait) return;' in js
+
+    def test_optimise_reception_waits_for_a_restart_from_an_earlier_step(self):
+        """/calibrate/start refuses during an apply. The step checked only for
+        a running calibration on entry, so with the tower step's restart still
+        going the button looked ready and pressing it gave a refusal."""
+        js = setup_js()
+        hook = js[js.index('enterHooks.calibrate = (function()'):js.index('leaveHooks.calibrate = function')]
+        hold = hook[hook.index('function holdForApply()'):hook.index('function show(intro, running)')]
+        # Held before the status is known, read from the shared apply queue.
+        assert hold.index('applyWait = true;') < hold.index("fetch('/config/apply/status')")
+        assert "if (s.state !== 'running') { release(); return false; }" in hold
+        assert 'CAL.pollApply(' in hold
+        # Checked on every entry, not only the first.
+        ready = hook.index('if (listenersAdded) return;')
+        entry = hook[hook.rindex('renderFilterAdvice();', 0, ready):ready]
+        assert 'holdForApply();' in entry
+
+    def test_the_wait_never_blocks_the_step(self):
+        """The step is optional: a status that cannot be read, or an apply
+        that fails, gives the button back."""
+        js = setup_js()
+        hold = js[js.index('function holdForApply()'):js.index('function show(intro, running)')]
+        assert ".catch(function() { release(); return false; });" in hold
+        assert "release('The last change did not finish applying: ' + err.message);" in hold
+
+    def test_the_wait_leaves_a_runs_status_line_alone(self):
+        """A finished run found on entry saves its tuning, which is an apply
+        too: the wait must not write over 'Saving settings' or clear it."""
+        js = setup_js()
+        hold = js[js.index('function holdForApply()'):js.index('function show(intro, running)')]
+        assert "if (mode === 'idle') el('calWizStatus').textContent = text;" in hold
+        assert "el('calWizStatus').textContent =" not in hold.replace(
+            "if (mode === 'idle') el('calWizStatus').textContent = text;", '')
+
+    def test_a_refused_start_waits_for_the_apply_instead_of_asking_for_a_retry(self):
+        js = setup_js()
+        click = js[js.index("el('calWizStartBtn').addEventListener('click'"):js.index("el('calWizCancelBtn').addEventListener('click'")]
+        assert click.index("d.error || 'Could not start'") < click.index('holdForApply().then(')
 
 
 # ── Name your node ─────────────────────────────────────────────

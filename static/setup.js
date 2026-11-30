@@ -2200,8 +2200,71 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
         var stopPoll = null;
         var listenersAdded = false;
         var advancing = false;
+        // Two reasons Optimise reception and the filters are held: a filter
+        // change being applied, and an apply still running from an earlier
+        // step. Either one holds all three controls; see syncHeld.
+        var filtersBusy = false;
+        var applyWait = false;
+        // What setButtons last showed. holdForApply writes to calWizStatus
+        // only in 'idle': in the other two the line belongs to the run.
+        var mode = 'idle';
 
         function el(id) { return document.getElementById(id); }
+
+        function syncHeld() {
+            var held = filtersBusy || applyWait;
+            el('calWizDabNotch').disabled = held;
+            el('calWizRfNotch').disabled = held;
+            el('calWizStartBtn').disabled = held;
+        }
+
+        function applyLabel(s) {
+            var label = s.phase_label || 'Applying';
+            if (s.phase === 'settling' && s.settle_remaining) {
+                label += ' (' + s.settle_remaining + 's)';
+            }
+            return label + '…';
+        }
+
+        // Hold Optimise reception while an apply from an earlier step is still
+        // restarting the radar: /calibrate/start refuses during one, and the
+        // button used to look ready until the owner pressed it and was
+        // refused. Resolves true if there was an apply to wait for.
+        // See docs/features/setup-wizard.md#waiting-for-an-earlier-restart
+        function holdForApply() {
+            if (applyWait) return Promise.resolve(true);
+            var CAL = window.RetinaCalibrate;
+            function say(text) {
+                if (mode === 'idle') el('calWizStatus').textContent = text;
+            }
+            applyWait = true;
+            syncHeld();
+            function release(text) {
+                applyWait = false;
+                syncHeld();
+                say(text || '');
+            }
+            // One read decides whether there is anything to wait for, so a
+            // status that cannot be read never holds an optional step.
+            return fetch('/config/apply/status')
+                .then(function(r) { return r.json(); })
+                .then(function(s) {
+                    if (s.state !== 'running') { release(); return false; }
+                    say('Finishing your last change: ' + applyLabel(s));
+                    return CAL.pollApply(function(p) {
+                        say('Finishing your last change: ' + applyLabel(p));
+                    }).then(function() {
+                        release();
+                        return true;
+                    }, function(err) {
+                        // Never blocks: the run reports its own reason if the
+                        // radar is not there to measure.
+                        release('The last change did not finish applying: ' + err.message);
+                        return true;
+                    });
+                })
+                .catch(function() { release(); return false; });
+        }
 
         function show(intro, running) {
             el('calWizIntro').style.display = intro ? '' : 'none';
@@ -2209,6 +2272,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
         }
 
         function setButtons(state) {
+            mode = state;
             el('calWizStartBtn').style.display  = state === 'idle' ? '' : 'none';
             el('calWizSkipBtn').style.display   = state === 'running' ? 'none' : '';
             el('calWizCancelBtn').style.display = state === 'running' ? '' : 'none';
@@ -2231,11 +2295,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                 // /set-up/complete races the 90s restart lock, and
                 // enforce_radar_mode swallows that failure silently.
                 return CAL.pollApply(function(s) {
-                    var label = s.phase_label || 'Applying';
-                    if (s.phase === 'settling' && s.settle_remaining) {
-                        label += ' (' + s.settle_remaining + 's)';
-                    }
-                    statusEl.textContent = label + '…';
+                    statusEl.textContent = applyLabel(s);
                 });
             }).then(function() {
                 statusEl.textContent = 'Settings saved.';
@@ -2372,6 +2432,10 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             el('calWizStatus').textContent = '';
             advancing = false;
             renderFilterAdvice();
+            // The tower step waits for its restart before advancing, but
+            // Skip, a reload and a restart queued behind it all arrive here
+            // with one still running.
+            holdForApply();
 
             // Never auto-start: this fires on every entry, including after a
             // reload. Reattach to the run on the node, which this tab does not own.
@@ -2398,7 +2462,6 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             // a run started mid-restart would measure the old filter.
             // See docs/features/setup-wizard.md#filters
             var filterMsg = el('calWizFilterMsg');
-            var filtersBusy = false;
             function sayFilter(text, danger) {
                 filterMsg.textContent = text || '';
                 filterMsg.style.color = danger ? 'var(--danger)' : 'var(--ink-3)';
@@ -2412,9 +2475,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                     var body = {};
                     body[field] = want;
                     filtersBusy = true;
-                    el('calWizDabNotch').disabled = true;
-                    el('calWizRfNotch').disabled = true;
-                    el('calWizStartBtn').disabled = true;
+                    syncHeld();
                     sayFilter('Saving…');
                     postJSON('/set-up/filters', body)
                     .then(function(r) { return r.json(); })
@@ -2425,11 +2486,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                             return;
                         }
                         return CAL.pollApply(function(s) {
-                            var label = s.phase_label || 'Applying';
-                            if (s.phase === 'settling' && s.settle_remaining) {
-                                label += ' (' + s.settle_remaining + 's)';
-                            }
-                            sayFilter(label + '…');
+                            sayFilter(applyLabel(s));
                         }).then(function() { sayFilter('Applied.'); });
                     })
                     .catch(function(err) {
@@ -2438,9 +2495,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                     })
                     .then(function() {
                         filtersBusy = false;
-                        el('calWizDabNotch').disabled = false;
-                        el('calWizRfNotch').disabled = false;
-                        el('calWizStartBtn').disabled = false;
+                        syncHeld();
                     });
                 });
             }
@@ -2448,7 +2503,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             wireFilter('calWizRfNotch', 'rf_notch');
 
             el('calWizStartBtn').addEventListener('click', function() {
-                if (filtersBusy) return;
+                if (filtersBusy || applyWait) return;
                 el('calWizStatus').textContent = '';
                 el('calWizResult').style.display = 'none';
                 el('calWizError').style.display = 'none';
@@ -2466,6 +2521,11 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                         el('calWizError').innerHTML =
                             '<span style="color:var(--danger,#b91c1c);">'
                             + window.RetinaCalibrate.escapeHtml(d.error || 'Could not start') + '</span>';
+                        // An apply that began after the step opened: wait
+                        // for it here rather than leave the owner to retry.
+                        holdForApply().then(function(waited) {
+                            if (waited) el('calWizError').style.display = 'none';
+                        });
                         return;
                     }
                     watch();

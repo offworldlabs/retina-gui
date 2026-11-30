@@ -745,6 +745,38 @@ disabled, because a run started mid-restart would measure the old filter. A refu
 (409 while an update or calibration runs, or any failure) puts the box back and shows the
 reason. The run itself is unchanged below.
 
+### Waiting for an earlier restart
+
+`/calibrate/start` refuses while an apply is running
+([start guards](auto-calibrate.md#start-guards)), and an apply can still be running when the
+step opens: the tower step waits for its restart before advancing, but Skip, "Continue anyway",
+a reload, and a second pass queued behind the first (`ApplyService` coalesces a repeat request
+into one more pass) all arrive here with the radar still restarting. The hook used to ask only
+the calibrator for its status, so Optimise reception looked ready, and pressing it showed
+"Starting…" and then the refusal in red. On two nodes taken through the wizard side by side,
+one started its run and the other was refused, which read as a fault in the step.
+
+So on every entry `holdForApply` in `setup.js` reads `/config/apply/status` once. While the
+state is `running` it holds Optimise reception and both filter boxes (`syncHeld`, shared with
+the filter changes above) and shows the apply's own phase beside the buttons, "Finishing your
+last change: Waiting for the SDR to settle (12s)…", from the same `phase_label` and
+`settle_remaining` the tower step shows. The countdown is the server's, not a timer the page
+invents. Skip stays live throughout.
+
+- The wait never blocks the step. The controls are held from the moment the step opens until
+  that one read returns; a read that fails gives them back at once, and an apply that ends in
+  `failed` (or whose progress cannot be read) gives them back with "The last change did not
+  finish applying". Auto-Calibrate then reports its own reason if the radar is not there.
+- A start that is refused anyway (an apply that began after the step opened, from another tab
+  for one) runs the same wait and clears the refusal when the apply ends, rather than leaving
+  the owner to press again.
+- It writes to the status line only while the start prompt is showing. A finished run found on
+  entry saves its tuning, which queues an apply of its own, and that line then belongs to
+  "Saving settings…".
+- Nothing is written and no route is added: the step only reads the shared apply status, which
+  the wizard is already allowed to poll (`_WIZARD_ALLOWED_PATHS` in `routes/config.py`).
+- In `DEV_MODE` an apply finishes at once, so the wait never shows in the emulator.
+
 The route changes the filters the same way the Configuration page does, in the same order:
 `/config/save` refuses a save while Auto-Calibrate runs, before it writes, and `/config/apply`
 refuses while an update installs, then hands over to `ApplyService.request()`. So
@@ -767,7 +799,8 @@ refused value into `config.yml`. See [config-editor.md](config-editor.md#guards)
   object, so the shape lives in `calibrate.js`. The soak is not optional: descent proves a point
   for one second only, and intermittent clipping shows only when the point is held.
 - The hook never auto-starts. It asks the calibrator for its status and reattaches to a running
-  run, shows a finished run's result, or shows the start prompt. The run is a background thread
+  run, shows a finished run's result, or shows the start prompt (held while an earlier restart
+  finishes, see [above](#waiting-for-an-earlier-restart)). The run is a background thread
   on the node, not something the tab owns. "Step says calibrate, calibrator says idle" is the
   normal state after a reboot mid-run, and the start prompt is the honest thing to show.
 - A result with tuning (confirmed, or the no-track fallback) is persisted without asking, as the
