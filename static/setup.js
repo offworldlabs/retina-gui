@@ -2206,8 +2206,9 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
         var filtersBusy = false;
         var applyWait = false;
         // What setButtons last showed. holdForApply writes to calWizStatus
-        // only in 'idle': in the other two the line belongs to the run.
-        var mode = 'idle';
+        // only in 'idle': in the other two the line belongs to the run. Null
+        // until getStatus has decided, so the wait stays quiet before then.
+        var mode = null;
 
         function el(id) { return document.getElementById(id); }
 
@@ -2226,10 +2227,8 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             return label + '…';
         }
 
-        // Hold Optimise reception while an apply from an earlier step is still
-        // restarting the radar: /calibrate/start refuses during one, and the
-        // button used to look ready until the owner pressed it and was
-        // refused. Resolves true if there was an apply to wait for.
+        // Hold Optimise reception while an apply is restarting the radar, as
+        // /calibrate/start refuses during one. Resolves true if it waited.
         // See docs/features/setup-wizard.md#waiting-for-an-earlier-restart
         function holdForApply() {
             if (applyWait) return Promise.resolve(true);
@@ -2431,10 +2430,10 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             el('calWizNext').style.display = 'none';
             el('calWizStatus').textContent = '';
             advancing = false;
+            mode = null;
             renderFilterAdvice();
-            // The tower step waits for its restart before advancing, but
-            // Skip, a reload and a restart queued behind it all arrive here
-            // with one still running.
+            // An apply can still be running on entry. Before getStatus, so
+            // the button is never briefly live during one.
             holdForApply();
 
             // Never auto-start: this fires on every entry, including after a
@@ -2521,11 +2520,13 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                         el('calWizError').innerHTML =
                             '<span style="color:var(--danger,#b91c1c);">'
                             + window.RetinaCalibrate.escapeHtml(d.error || 'Could not start') + '</span>';
-                        // An apply that began after the step opened: wait
-                        // for it here rather than leave the owner to retry.
-                        holdForApply().then(function(waited) {
-                            if (waited) el('calWizError').style.display = 'none';
-                        });
+                        // Only the apply refusal is waited out: any other
+                        // reason must stay on screen.
+                        if (d.apply_running) {
+                            holdForApply().then(function(waited) {
+                                if (waited) el('calWizError').style.display = 'none';
+                            });
+                        }
                         return;
                     }
                     watch();

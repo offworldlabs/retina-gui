@@ -748,13 +748,23 @@ reason. The run itself is unchanged below.
 ### Waiting for an earlier restart
 
 `/calibrate/start` refuses while an apply is running
-([start guards](auto-calibrate.md#start-guards)), and an apply can still be running when the
-step opens: the tower step waits for its restart before advancing, but Skip, "Continue anyway",
-a reload, and a second pass queued behind the first (`ApplyService` coalesces a repeat request
-into one more pass) all arrive here with the radar still restarting. The hook used to ask only
-the calibrator for its status, so Optimise reception looked ready, and pressing it showed
-"Starting…" and then the refusal in red. On two nodes taken through the wizard side by side,
-one started its run and the other was refused, which read as a fault in the step.
+([start guards](auto-calibrate.md#start-guards)). The tower step waits for its own restart
+before advancing (`ApplyService` keeps the state `running` through a coalesced second pass, so
+it cannot advance part way), but an apply can still be running when this step opens or while
+it shows:
+
+- "Continue anyway" on the tower step after five unreadable polls, when the restart may still
+  be going.
+- A reload while this step's own filter change, or a finished run's tuning save, is applying.
+  (A reload during the tower step's restart resumes on the tower step, not here.)
+- An apply from another tab or from the Configuration page.
+- Auto-Calibrate's preflight recovery apply (`calibrator._run_recovery_apply`), which passes
+  the guard and runs inside a run.
+
+The hook used to ask only the calibrator for its status, so Optimise reception looked ready,
+and pressing it showed "Starting…" and then the refusal in red. On two nodes taken through the
+wizard side by side, one started its run and the other was refused, which read as a fault in
+the step.
 
 So on every entry `holdForApply` in `setup.js` reads `/config/apply/status` once. While the
 state is `running` it holds Optimise reception and both filter boxes (`syncHeld`, shared with
@@ -767,12 +777,21 @@ invents. Skip stays live throughout.
   that one read returns; a read that fails gives them back at once, and an apply that ends in
   `failed` (or whose progress cannot be read) gives them back with "The last change did not
   finish applying". Auto-Calibrate then reports its own reason if the radar is not there.
-- A start that is refused anyway (an apply that began after the step opened, from another tab
-  for one) runs the same wait and clears the refusal when the apply ends, rather than leaving
-  the owner to press again.
-- It writes to the status line only while the start prompt is showing. A finished run found on
-  entry saves its tuning, which queues an apply of its own, and that line then belongs to
-  "Saving settings…".
+- It can be long. If something else holds `restart.lock` (a mode switch, the blah2-arm
+  watchdog), the apply waits for it in the `waiting_for_lock` phase, shown as "Waiting for
+  another restart to finish…" with no countdown, for up to `BACKGROUND_TIMEOUT_SECONDS`
+  (600 s) and then fails with "Another restart is already in progress". Skip is the way past.
+  Those holders are invisible here until an apply queues behind them, as they are to the
+  server's start guard.
+- A start that is refused anyway because an apply began after the step opened (from another
+  tab, for one) runs the same wait and clears the refusal when the apply ends, rather than
+  leaving the owner to press again. Only that refusal does: `/calibrate/start` marks it with
+  `apply_running: true`, and any other reason (radar mode, an update, a run already holding
+  `calibrate.lock`) stays on screen.
+- It writes to the status line only while the start prompt is showing. Until
+  `/calibrate/status` has answered, the step does not know what it shows (`mode` is null), so
+  the wait stays quiet. After that, a running run owns the line, and so does a finished run's
+  tuning save, which queues an apply of its own and shows "Saving settings…".
 - Nothing is written and no route is added: the step only reads the shared apply status, which
   the wizard is already allowed to poll (`_WIZARD_ALLOWED_PATHS` in `routes/config.py`).
 - In `DEV_MODE` an apply finishes at once, so the wait never shows in the emulator.

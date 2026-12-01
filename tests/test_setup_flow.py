@@ -395,9 +395,9 @@ class TestFilters:
         assert 'if (filtersBusy || applyWait) return;' in js
 
     def test_optimise_reception_waits_for_a_restart_from_an_earlier_step(self):
-        """/calibrate/start refuses during an apply. The step checked only for
-        a running calibration on entry, so with the tower step's restart still
-        going the button looked ready and pressing it gave a refusal."""
+        """/calibrate/start refuses during an apply, so the button must not
+        look ready while one runs. See
+        docs/features/setup-wizard.md#waiting-for-an-earlier-restart"""
         js = setup_js()
         hook = js[js.index('enterHooks.calibrate = (function()'):js.index('leaveHooks.calibrate = function')]
         hold = hook[hook.index('function holdForApply()'):hook.index('function show(intro, running)')]
@@ -426,11 +426,21 @@ class TestFilters:
         assert "if (mode === 'idle') el('calWizStatus').textContent = text;" in hold
         assert "el('calWizStatus').textContent =" not in hold.replace(
             "if (mode === 'idle') el('calWizStatus').textContent = text;", '')
+        # On entry the wait's first read lands before getStatus has decided
+        # what the step shows, so mode must start (and restart) unknown, not
+        # 'idle', or the wait writes over a run or a save after a reload.
+        hook = js[js.index('enterHooks.calibrate = (function()'):js.index('leaveHooks.calibrate = function')]
+        assert 'var mode = null;' in hook
+        entry = hook[hook.index('return function() {'):]
+        assert entry.index('mode = null;') < entry.index('holdForApply();') < entry.index('CAL.getStatus()')
 
     def test_a_refused_start_waits_for_the_apply_instead_of_asking_for_a_retry(self):
+        """Only the apply refusal is waited out and hidden. Any other reason
+        (radar mode, an update, a run already going) must stay on screen."""
         js = setup_js()
         click = js[js.index("el('calWizStartBtn').addEventListener('click'"):js.index("el('calWizCancelBtn').addEventListener('click'")]
-        assert click.index("d.error || 'Could not start'") < click.index('holdForApply().then(')
+        assert click.index("d.error || 'Could not start'") < click.index('if (d.apply_running) {') < click.index('holdForApply().then(')
+        assert click.count('holdForApply(') == 1
 
 
 # ── Name your node ─────────────────────────────────────────────
