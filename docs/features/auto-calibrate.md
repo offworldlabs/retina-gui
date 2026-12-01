@@ -520,7 +520,9 @@ silently vanish from `user.yml`.
 - `device_state.can_start_calibration()` says no (for example a Mender install in progress).
 - A config apply is running. `ApplyService` already stops an apply during a run; this covers the other direction. An apply
   performs about 45 s of stack restart, and starting a run a few seconds after Apply Changes made every retune fail
-  against restarting containers (all three towers `tuning_not_applied`).
+  against restarting containers (all three towers `tuning_not_applied`). This refusal alone carries
+  `apply_running: true`, so the setup wizard can wait for the apply instead of showing it
+  ([Waiting for an earlier restart](setup-wizard.md#waiting-for-an-earlier-restart)).
 - Hardware AGC is enabled: `bandwidthNumber` in `AGC_BANDWIDTHS` (5, 50, 100). AGC would fight the manual search. Users
   who want AGC set it directly in the Capture config.
 - Capture config is incomplete (`fc`, `gainReduction` or `lnaState` missing). A scalar `gainReduction` is expanded to both

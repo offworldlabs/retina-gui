@@ -1983,6 +1983,28 @@ class TestRoutes:
         finally:
             app_module.device_state.release_install_lock()
 
+    def test_start_refuses_during_an_apply_and_says_so(self, app_client):
+        """The setup wizard waits out only a refusal marked apply_running.
+        See docs/features/setup-wizard.md#waiting-for-an-earlier-restart"""
+        import app as app_module
+        with patch.object(app_module.apply_service, 'is_running', return_value=True):
+            resp = app_client.post('/calibrate/start', json={})
+        assert resp.status_code == 409
+        assert resp.get_json()["apply_running"] is True
+        assert "still being applied" in resp.get_json()["error"]
+        assert not app_module.device_state.is_calibration_locked()[0]
+
+    def test_other_start_refusals_are_not_marked_apply_running(self, app_client):
+        import app as app_module
+        assert app_module.device_state.acquire_install_lock("v1.0.0")
+        try:
+            with patch.object(app_module.apply_service, 'is_running', return_value=True):
+                resp = app_client.post('/calibrate/start', json={})
+        finally:
+            app_module.device_state.release_install_lock()
+        assert resp.status_code == 409
+        assert "apply_running" not in resp.get_json()
+
     def test_start_launches_and_locks(self, app_client):
         import app as app_module
         with patch.object(app_module.calibrator, 'start',

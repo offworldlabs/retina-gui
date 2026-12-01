@@ -117,9 +117,10 @@ def start():
         return jsonify({"success": False, "error": reason}), 409
 
     # The other half of ApplyService's guard: no run during an apply's stack
-    # restart. See docs/features/auto-calibrate.md#start-guards.
+    # restart. The setup wizard waits out only a refusal that carries
+    # apply_running. See docs/features/auto-calibrate.md#start-guards.
     if apply_service.is_running():
-        return jsonify({"success": False,
+        return jsonify({"success": False, "apply_running": True,
                         "error": "A configuration change is still being applied. "
                                  "Wait for it to finish before calibrating"}), 409
 
