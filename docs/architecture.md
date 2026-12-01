@@ -527,7 +527,7 @@ redirects to `/set-up` while the setup wizard is in progress. Otherwise it shows
   the settle countdown. The button stays disabled until the run reaches a terminal state, so it
   cannot be clicked into a second, colliding compose run. See [The apply service](#the-apply-service).
 - A Telemetry card, absent (not empty) when the telemetry package is not installed. It shows
-  the node identifier (`node_ref`) and state, and the `detail` prose from retina-telemetry
+  the node identifier (`node_ref`) with a link to that node's page on the dashboard, the state, and the `detail` prose from retina-telemetry
   verbatim: mapping its states to our own wording would be a second vocabulary to keep in step
   with a file we do not own. See [device-state-and-telemetry.md](features/device-state-and-telemetry.md).
 - Service cards (Passive Radar, ADS-B Map, Tracker, Controller), or the spectrum

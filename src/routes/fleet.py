@@ -6,7 +6,7 @@ the mDNS browse and /healthz probe data and fetches nothing new.
 See docs/features/fleet-and-naming.md.
 """
 
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from flask import Blueprint, jsonify, render_template
 
@@ -43,6 +43,18 @@ PRIMER_URL = ""
 # The network's dashboard and map, one site. Also the setup wizard's claim
 # step, which says where a claimed node appears, and _fleet_bar.html's button.
 DASHBOARD_URL = "https://app.retina.fm"
+
+
+def node_dashboard_url(node_ref):
+    """This node's own page on the dashboard, or None without a node_ref.
+
+    The path is the dashboard's, not ours: retina-server routes an owned
+    node at /nodes/<node_ref> (ownedNodePage in its dashboard/src/utils/nodes.ts).
+    See docs/features/device-state-and-telemetry.md#the-node-identifier-links-to-the-dashboard.
+    """
+    if not node_ref:
+        return None
+    return f"{DASHBOARD_URL}/nodes/{quote(str(node_ref), safe='')}"
 
 # Fixed links out, ordered by distance from the node: the company, the manual
 # for this box, the live view of the wider network (dashboard and map are one

@@ -239,10 +239,21 @@ The GUI therefore keeps a last-known-good copy in `telemetry-node-ref`:
 
 | Surface | What it shows |
 | --- | --- |
-| Home page Telemetry card (`index.html`) | Absent entirely when `read()` returns `None` (not a fault, so no card rather than an empty one). Otherwise the node reference (or "no identifier yet"), a status pill (Not running when stale, else the state), and either the stale message using `last_report` or `detail` verbatim. |
+| Home page Telemetry card (`index.html`) | Absent entirely when `read()` returns `None` (not a fault, so no card rather than an empty one). Otherwise the node reference (or "no identifier yet") with a link to that node's page on the dashboard ([below](#the-node-identifier-links-to-the-dashboard)), a status pill (Not running when stale, else the state), and either the stale message using `last_report` or `detail` verbatim. |
 | Configuration page, Node Claim section (`config.html`) | The stored claim address (`get_telemetry_claim`) alongside what the server has actually done with it (`claim` from the status document). The two disagree until the next heartbeat. When telemetry is not reporting the section says so rather than guessing. Send link is disabled once the node is owned. |
 | Configuration page, contact section | `get_telemetry_contact`. |
 | Setup wizard (`routes/setup.py`) | Prefills the claim step from the stored address, or, on an owned node (a wizard re-run), from the owner's address in the status document, and then only lets the step be skipped. |
 | Fleet `/healthz` (`routes/fleet.py`) | `telemetry_payload`: just `node_ref`, `state` and `stale`. Local file reads only, because peers use `/healthz` to decide whether this node exists, and anything slow would make a busy node look absent. |
 
 The GUI shows retina-telemetry's prose verbatim rather than mapping its states to its own wording, which would be a second vocabulary to keep in step with a file it does not own.
+
+### The node identifier links to the dashboard
+
+The card said "Use this to find your node's data" and left the owner to copy the identifier, open the dashboard and look for it. Under the identifier it now also carries "Open this node on the dashboard", which opens that node's own page in a new tab.
+
+- The address is `node_dashboard_url(node_ref)` in `routes/fleet.py`: `DASHBOARD_URL` plus `/nodes/<node_ref>`, with the reference percent-encoded. The path belongs to retina-server, not to this repo: its dashboard routes an owned node there (`ownedNodePage` in `dashboard/src/utils/nodes.ts`, the route `/nodes/:nodeId` in `dashboard/src/routes.tsx`). If the dashboard moves that page, this helper is the one place to change, and nothing here can notice the move by itself.
+- The link is there whenever the card has a `node_ref`, including when telemetry is stale and when the reference came from the [cache](#node-reference-cache): the reference stays valid, and a node that has stopped reporting is exactly when its owner wants the server's view of it.
+- No `node_ref`, no link. The card says "no identifier yet" as before.
+- The identifier itself stays plain text, so it can still be selected and copied to quote to support.
+- What the owner sees on arrival is the dashboard's business: it asks for a sign-in first and returns to the page afterwards, and it answers "Node not found" for a node that is private and not theirs, which includes a node nobody has claimed yet. The card does not try to predict that from `claim`, which can be a heartbeat behind.
+- It opens in a new tab (`target="_blank" rel="noopener"`), as the banner's Network Map and Dashboard button does, because the dashboard is another site with its own session.
