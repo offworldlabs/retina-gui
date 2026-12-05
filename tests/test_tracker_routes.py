@@ -646,6 +646,10 @@ def test_the_wedge_view_states_its_area_and_offers_the_arcs_control(app_client):
     assert "opts.units().fmtArea(areaKm2)" in js
     # The replay draws its arc whatever the control says: only drawTracks reads it.
     assert js.count('view.arcs') == 1
+    # The Arcs guard wraps the stitched-row lookup; the arcs are keyed per track, so looking up
+    # a joined row's stitch id would draw nothing. See docs/features/tracker.md#stitched-tracks.
+    assert re.search(r"else if \(view\.arcs !== 'off'\) \{\s*//[^\n]*\n\s*var newest = "
+                     r"latestArcs\[r\.ids \? r\.ids\[r\.ids\.length - 1\] : r\.id\];", js)
     assert 'fmtArea' in app_client.get('/static/units.js').get_data(as_text=True)
 
 

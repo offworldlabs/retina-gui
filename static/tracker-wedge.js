@@ -1,6 +1,7 @@
 // The Tracker page's wedge view: the node's ADS-B-proven coverage on a map,
 // its tracks over it, and a replay of one track through it. Every shape
-// (wedge lobes, arcs) arrives ready made from retina-tracker; this only draws.
+// (wedge lobes, arcs) arrives ready made from retina-tracker; this draws them
+// and measures the wedge's area.
 // See docs/features/tracker.md#wedge-view
 (function () {
     'use strict';

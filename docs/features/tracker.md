@@ -594,7 +594,8 @@ and otherwise one per track (see [Stitched tracks](#stitched-tracks)).
 
 View window, layer, track overlay, sort, filter, Doppler view (`tracker.dopView`), the narrow
 Doppler range (`tracker.narrowHz`), delay view (`tracker.delView`), the narrow delay range
-(`tracker.narrowKm`, always in km), the display (`tracker.display`) and the [Drone view](#drone-view)'s settings
+(`tracker.narrowKm`, always in km), the display (`tracker.display`), the wedge view's
+[Arcs](#the-arcs-control) (`tracker.arcs`) and the [Drone view](#drone-view)'s settings
 (`fade`, `floor`, `dtracks`, `droneM`, `hum`, `slowMs`) are remembered in `localStorage`
 (`tracker.*` keys) and
 restored into the controls before connecting, and the [units](#units) under `display.units`,
@@ -711,9 +712,16 @@ this is the one piece of arithmetic the page does on the wedge.
 
 It is an estimate, and the "≈" says so: it is the flat map's area (target altitude is ignored,
 as for the arcs), each slice is a whole 5 degree sector out to its held range, and it describes
-the last 24 hours, so it grows as more aircraft pass and starts again after a reset. It is
+the last 24 hours. It grows as aircraft pass and shrinks with no reset and no traffic, as the
+passes that set a slice age out of the sliding hold and the slice falls back or closes; quiet
+hours overnight can take it down sharply without anything being wrong. Reset wedge clears it.
+It survives a tracker restart, because the wedge is saved on the node and reloaded. It is
 hidden rather than zero while no slice is proven, when the node has no geometry and when the
 coverage cannot be read; the notice over the map says why.
+
+It is not valid for a wedge that crosses the 180° meridian: retina-tracker wraps longitudes to
+±180°, and `ringAreaKm2` sums longitude differences, so such a ring measures far too large. The
+map's polygons are already wrong there too.
 
 ### The Arcs control
 
