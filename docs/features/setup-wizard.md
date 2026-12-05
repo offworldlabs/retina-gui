@@ -181,9 +181,21 @@ also challenged with the browser's "leave site?" dialog.
 ## Leaving the page
 
 One `beforeunload` handler covers the whole wizard lifetime and shows the browser's native
-"leave site?" dialog on every step. On the location step it also sends a `sendBeacon` to
-`/api/mode/release-spectrum`, so retina-spectrum stops even if the owner confirms and leaves. The
-handler is removed on the complete step and when the session-expired overlay appears.
+"leave site?" dialog on every step. It is removed on the complete step and when the
+session-expired overlay appears.
+
+On the location step, a `pagehide` handler also sends a `sendBeacon` to
+`/api/mode/release-spectrum`, which returns the node to radar (see
+[sdr-mode.md](sdr-mode.md#the-leave-beacon)). It is sent from `pagehide`, not from
+`beforeunload`, because `beforeunload` fires before the owner answers the dialog: an owner who
+clicked Stay used to lose the scan, and with the beacon now restarting the radar stack, would
+have had the radar restarted under the open step. `pagehide` fires only when the page really
+goes: a navigation, a reload, a closed tab, or entry into the back-forward cache. It is also the
+event mobile browsers fire reliably. When Back restores the page from the back-forward cache
+(`pageshow` with `persisted`), the step asks for spectrum again.
+
+The beacon is not sent in demo mode. `sendBeacon` does not go through the demo `fetch` wrapper,
+so it would reach the real node and restart its radar stack.
 
 ## Agreements
 
@@ -452,10 +464,9 @@ ranked against what the site actually receives.
 
 ### Spectrum scan
 
-On every entry the enter hook reads `/api/mode`, remembers it in `wizardWasMode`, and posts
-`/api/mode` with `spectrum`. That is idempotent: a no-op if already in spectrum mode or if
-retina-node is not installed yet. Once the switch lands it opens an `EventSource` on
-`/towers/spectrum/events`.
+On every entry the enter hook sets `spectrumRequested` and posts `/api/mode` with `spectrum`.
+That is idempotent: a no-op if already in spectrum mode or if retina-node is not installed yet.
+Once the switch lands it opens an `EventSource` on `/towers/spectrum/events`.
 
 - Find Towers is gated (`spectrumGating`) until the first full sweep pass completes, or until the
   mode switch fails, in which case the step says "will search by location only" and ungates.
@@ -470,9 +481,15 @@ retina-node is not installed yet. Once the switch lands it opens an `EventSource
 - The SSE reconnects after 3 seconds on error while the step is active.
 
 The leave hook sets `locationActive = false` (so a late fetch resolving after leave does
-nothing), aborts address lookups, closes the SSE, and reverts to the mode recorded on entry if
-that was not spectrum. It waits for any in-flight spectrum switch (`pendingModeSwitch`) before
-sending the revert, so two docker operations never race each other.
+nothing), aborts address lookups, closes the SSE, and, if the step asked for spectrum, switches
+back to radar. It waits for any in-flight spectrum switch (`pendingModeSwitch`) before sending
+the revert, so two docker operations never race each other.
+
+It always reverts to radar, not to the mode the node was in on entry, which it used to read from
+`/api/mode`. Every later step needs radar (Optimise reception refuses with "Radar is not
+running"), and the entry read could see `spectrum` after a reload: the leave beacon had not
+finished its return, so the reloaded page recorded spectrum as the mode to go back to and left
+the rest of the wizard in spectrum until completion.
 
 ### Address lookup
 
@@ -887,8 +904,9 @@ mode the link carries `demo=1` so the tour runs in demo mode too.
 | Demo | `/set-up?demo=1` | Treated as a re-run. Starts at the first step, pre-ticks the agreements, skips the consent write, prefills location with fixed example coordinates and seeds the tower search. `window.fetch` is wrapped to fake `/mender/cloud-services`, `/mender/check-os`, `/mender/check`, `/mender/install` (an install that finishes after 8 seconds), `/towers/select`, `/towers/cache/set`, `/api/mode`, `/set-up/save-step`, `/set-up/filters`, `/set-up/complete`, `/node-name`, `/remote-access/toggle` and `/remote-access/shell`. Everything else goes to the real server. |
 | Dev | `DEV_MODE` environment variable | Starts at the location step instead of the recorded one. |
 
-Demo mode is meant to be safe to show on a live node, which is why it skips the consent write
-and also fakes `/set-up/filters` (a stack restart), `/towers/cache/set`, `/node-name` and the
-two `/remote-access/*` switches. Requests it does not fake still reach the node, so in demo mode
-Save on the contact step, Send on the email step, the tower search, the address and elevation
-lookups, and Optimise reception are all real actions.
+Demo mode is meant to be safe to show on a live node, which is why it skips the consent write,
+does not send the location step's leave beacon, and also fakes `/set-up/filters` (a stack
+restart), `/towers/cache/set`, `/node-name` and the two `/remote-access/*` switches. Requests it
+does not fake still reach the node, so in demo mode Save on the contact step, Send on the email
+step, the tower search, the address and elevation lookups, and Optimise reception are all real
+actions.

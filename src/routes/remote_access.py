@@ -5,6 +5,8 @@
 See docs/features/remote-access.md.
 """
 
+import threading
+
 from flask import (
     Blueprint,
     jsonify,
@@ -18,6 +20,12 @@ from flask import (
 from remote_access import generate_password
 
 bp = Blueprint('remote_access', __name__)
+
+# One shell flip at a time: enforce (mender-connect.conf, restart) and record
+# (the marker) must run whole, or two opposite flips interleave and leave the
+# conf and the marker disagreeing. retina-gui is one process, so an
+# in-process lock is enough. See docs/features/remote-access.md#one-flip-at-a-time.
+_switch_lock = threading.Lock()
 
 
 def _safe_next(target):
@@ -102,13 +110,14 @@ def set_shell():
 
     allowed = str(request.form.get('allowed', '')).lower() in ('1', 'true', 'on', 'yes')
 
-    ok, error = mender_connect.set_shell_enabled(allowed)
-    if not ok:
-        return jsonify({"ok": False, "error": error}), 400
+    with _switch_lock:
+        ok, error = mender_connect.set_shell_enabled(allowed)
+        if not ok:
+            return jsonify({"ok": False, "error": error}), 400
 
-    ok, error = remote_access.record_shell_allowed(allowed)
-    if not ok:
-        return jsonify({"ok": False, "error": error}), 400
+        ok, error = remote_access.record_shell_allowed(allowed)
+        if not ok:
+            return jsonify({"ok": False, "error": error}), 400
 
     return jsonify({"ok": True, "shell_allowed": allowed})
 

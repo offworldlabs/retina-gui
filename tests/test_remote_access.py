@@ -9,6 +9,7 @@ import importlib
 import json
 import os
 import stat
+import time
 
 import pytest
 
@@ -961,3 +962,151 @@ def test_the_password_form_is_still_offered_once_one_exists(live):
     r = live.get("/", base_url=OWNER_URL)
     assert r.status_code == 302
     assert "/login" in r.headers["Location"]
+
+
+# ── One flip at a time ────────────────────────────────────────
+
+
+def test_two_opposite_shell_flips_do_not_interleave(client, temp_dir, monkeypatch):
+    """Two clients at the same moment, one allowing the shell and one
+    declining it. Each flip is enforce (write the conf, restart the
+    service) then record (the marker); interleaved, the conf could say one
+    thing and the marker the other. Each flip must run whole.
+    See docs/features/remote-access.md#one-flip-at-a-time."""
+    import threading
+    from unittest.mock import MagicMock, patch
+
+    import app as app_module
+
+    _write_connect_conf(temp_dir, shell_enabled=True)
+    events = []
+    real_enforce = app_module.mender_connect.set_shell_enabled
+    real_record = app_module.remote_access.record_shell_allowed
+
+    def slow_enforce(allowed):
+        events.append(('enforce', allowed))
+        time.sleep(0.2)  # long enough for the other request to arrive
+        return real_enforce(allowed)
+
+    def record(allowed):
+        events.append(('record', allowed))
+        return real_record(allowed)
+
+    monkeypatch.setattr(app_module.mender_connect, 'set_shell_enabled', slow_enforce)
+    monkeypatch.setattr(app_module.remote_access, 'record_shell_allowed', record)
+
+    def flip(allowed):
+        with app_module.app.test_client() as c:
+            c.post("/remote-access/shell", data={"allowed": allowed}, base_url=LAN_URL)
+
+    threads = [threading.Thread(target=flip, args=(a,)) for a in ("1", "0")]
+    with patch('subprocess.run', return_value=MagicMock(returncode=0, stderr=b'')):
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+    assert len(events) == 4
+    first, second = events[:2], events[2:]
+    assert [e[0] for e in first] == ['enforce', 'record'] and first[0][1] == first[1][1]
+    assert [e[0] for e in second] == ['enforce', 'record'] and second[0][1] == second[1][1]
+    # And the node ends in the state of whichever ran last, in both places.
+    last = second[0][1]
+    assert app_module.mender_connect.is_shell_enabled() is last
+    assert app_module.remote_access.is_shell_allowed() is last
+
+
+class _StartLimitedSystemctl:
+    """systemctl with mender-connect's real start limit: 5 starts in 10 s, and
+    reset-failed clears the count. See docs/features/remote-access.md#a-failed-restart."""
+
+    def __init__(self):
+        self.starts = []
+
+    def __call__(self, cmd, **kwargs):
+        from unittest.mock import MagicMock
+        if cmd[:2] == ["systemctl", "reset-failed"]:
+            self.starts.clear()
+        elif cmd[:2] == ["systemctl", "restart"]:
+            now = time.monotonic()
+            self.starts = [t for t in self.starts if now - t < 10]
+            if len(self.starts) >= 5:
+                return MagicMock(returncode=1, stderr=b"start request repeated too quickly")
+            self.starts.append(now)
+        return MagicMock(returncode=0, stderr=b"")
+
+
+def test_quick_flips_do_not_trip_the_start_limit(client, temp_dir):
+    """Eight flips in well under 10 s: without reset-failed the sixth fails,
+    and every flip after it, with mender-connect down meanwhile."""
+    from unittest.mock import patch
+
+    import app as app_module
+
+    _write_connect_conf(temp_dir, shell_enabled=True)
+    with patch("subprocess.run", _StartLimitedSystemctl()):
+        for allowed in ("0", "1") * 4:
+            r = client.post("/remote-access/shell", data={"allowed": allowed}, base_url=LAN_URL)
+            assert r.status_code == 200, (allowed, r.get_json())
+    assert app_module.mender_connect.is_shell_enabled() is True
+    assert app_module.remote_access.is_shell_allowed() is True
+
+
+def test_a_refused_flip_leaves_the_conf_and_the_record_agreeing(client, temp_dir):
+    """The switch flips back in the page, so the node must too: a conf left
+    allowing the shell under a record saying declined opens it at the
+    service's next start."""
+    from unittest.mock import MagicMock, patch
+
+    import app as app_module
+
+    _write_connect_conf(temp_dir, shell_enabled=False)
+    app_module.remote_access.record_shell_allowed(False)
+
+    def run(cmd, **kwargs):
+        refused = cmd[:2] == ["systemctl", "restart"] and run.restarts == 0
+        if cmd[:2] == ["systemctl", "restart"]:
+            run.restarts += 1
+        return MagicMock(returncode=1 if refused else 0, stderr=b"refused")
+    run.restarts = 0
+
+    with patch("subprocess.run", run):
+        r = client.post("/remote-access/shell", data={"allowed": "1"}, base_url=LAN_URL)
+    assert r.status_code == 400
+    assert app_module.mender_connect.is_shell_enabled() is False
+    assert app_module.remote_access.is_shell_allowed() is False
+
+
+def test_a_password_save_cannot_undo_the_support_toggle(client, temp_dir, monkeypatch):
+    """Both rewrite the whole of remote-access.json. A password save that read
+    the file before the toggle wrote it used to write the old `enabled` back."""
+    import threading
+
+    import app as app_module
+
+    ra = app_module.remote_access
+    real_read = ra._read
+    password_reading = threading.Event()
+
+    def slow_read():
+        state = real_read()
+        if threading.current_thread().name == "password":
+            password_reading.set()
+            time.sleep(0.3)  # the toggle arrives while this save holds stale state
+        return state
+
+    monkeypatch.setattr(ra, "_read", slow_read)
+    assert ra.set_enabled(True) == (True, None)
+
+    def save_password():
+        ra.set_password("correct-horse-1")
+
+    t = threading.Thread(target=save_password, name="password")
+    t.start()
+    password_reading.wait(2)
+    r = client.post("/remote-access/toggle", data={"enabled": "0"}, base_url=LAN_URL)
+    t.join()
+
+    assert r.get_json()["enabled"] is False
+    assert ra.is_enabled() is False
+    assert ra.has_password()

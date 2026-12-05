@@ -6,6 +6,14 @@ from flask import Blueprint, jsonify, request
 
 bp = Blueprint('mode', __name__)
 
+# When the last POST /api/mode {spectrum} arrived (time.monotonic()). The leave
+# beacon compares it with its own arrival to tell a reload from a departure.
+_spectrum_requested_at = None
+
+# How long the leave beacon waits before acting, so a reload's new page can ask
+# for spectrum first. See docs/features/sdr-mode.md#the-leave-beacon.
+LEAVE_BEACON_GRACE_SECONDS = 5
+
 _mode_cache = 'radar'  # default mode if file read fails (e.g. dev environment without /data OR on startup before mode is set at least once)
 
 # Gap between the sdrplay_apiService restart and the container recreate.
@@ -248,6 +256,9 @@ def set_mode():
     mode = data.get('mode')
     if mode not in ('radar', 'spectrum', 'sdrconnect'):
         return jsonify({'success': False, 'error': 'Invalid mode'}), 400
+    if mode == 'spectrum':
+        global _spectrum_requested_at
+        _spectrum_requested_at = time.monotonic()
 
     # Every branch stops or restarts blah2, which would pull the SDR from a
     # calibration run. is_running() is checked too because an ADS-B run can
@@ -482,27 +493,49 @@ def _enforce_radar_mode_locked(retina_node_path: str) -> None:
 
 @bp.route('/api/mode/release-spectrum', methods=['POST'])
 def release_spectrum():
-    """Stop retina-spectrum and revert to radar mode.
+    """Return to radar when the owner leaves the wizard's location step.
 
-    Called via navigator.sendBeacon when the user navigates away from the
-    wizard location step mid-flow. Returns 204 — callers do not inspect the
-    response body.
+    Sent by navigator.sendBeacon on pagehide; nobody reads the 204, so every
+    way it declines is logged. Acts only when the mode is still spectrum and
+    no spectrum request arrived after it (a reload's new page asks again).
+    See docs/features/sdr-mode.md#the-leave-beacon.
     """
-    from app import DATA_DIR, RETINA_NODE_PATH, config_mgr
-    from restart_lock import OPPORTUNISTIC_TIMEOUT_SECONDS, restart_lock
+    from app import DATA_DIR, RETINA_NODE_PATH, app, calibrator, config_mgr, device_state
+    from restart_lock import RestartBusy, restart_lock
 
+    sent_at = time.monotonic()
     if not config_mgr.is_retina_node_installed():
         return '', 204
+    time.sleep(LEAVE_BEACON_GRACE_SECONDS)
     try:
-        # Opportunistic: a beacon nobody waits on, and every restart path
-        # already stops retina-spectrum defensively, so giving up when the
-        # lock is busy loses nothing.
-        with restart_lock(DATA_DIR, timeout=OPPORTUNISTIC_TIMEOUT_SECONDS):
-            subprocess.run(['docker', 'compose', '-p', 'retina-node', 'stop', 'retina-spectrum'],
-                           cwd=RETINA_NODE_PATH, capture_output=True, timeout=60)
-            subprocess.run(['docker', 'compose', '-p', 'retina-node', 'rm', '-sf', 'retina-spectrum'],
-                           cwd=RETINA_NODE_PATH, capture_output=True, timeout=30)
-        _write_mode('radar')
-    except Exception:
-        pass
+        # The default wait, not the opportunistic one: the location step's own
+        # switch into spectrum may still hold the lock when the owner leaves.
+        with restart_lock(DATA_DIR):
+            reason = _release_spectrum_refusal(sent_at, calibrator, device_state)
+            if reason:
+                app.logger.warning(f"Leave beacon: not returning to radar, {reason}")
+                return '', 204
+            try:
+                _enforce_radar_mode_locked(RETINA_NODE_PATH)
+            except Exception as e:
+                app.logger.error(f"Leave beacon: return to radar failed: {e}")
+            # Written even after a failure, so the watchdog (idle outside
+            # radar mode) repairs what is left.
+            _write_mode('radar')
+    except RestartBusy:
+        app.logger.warning("Leave beacon: restart lock still busy, node left in spectrum")
     return '', 204
+
+
+def _release_spectrum_refusal(sent_at, calibrator, device_state):
+    """Why the leave beacon must not act, or None. Called with the restart lock held."""
+    if get_current_mode() != 'spectrum':
+        return 'the node is not in spectrum mode'
+    if _spectrum_requested_at is not None and _spectrum_requested_at > sent_at:
+        return 'a newer request for spectrum arrived (the location step was reopened)'
+    if calibrator.is_running() or device_state.is_calibration_locked()[0]:
+        return 'auto-calibration is running'
+    in_progress, reason = device_state.is_any_update_in_progress()
+    if in_progress:
+        return reason
+    return None

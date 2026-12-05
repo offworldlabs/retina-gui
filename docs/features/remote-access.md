@@ -21,7 +21,7 @@ Files on the node:
 
 | Path | Written by | Contents |
 | --- | --- | --- |
-| `/data/retina-gui/remote-access.json` | `RemoteAccess._update` | `enabled`, `password`, `updated_at`. Mode 0600. |
+| `/data/retina-gui/remote-access.json` | `RemoteAccess._update` (under its lock, see [One flip at a time](#one-flip-at-a-time)) | `enabled`, `password`, `updated_at`. Mode 0600. |
 | `/data/retina-gui/remote-access-enabled` | `RemoteAccess._sync_marker` | Empty marker, 0644. Presence means support access is on. |
 | `/data/retina-gui/remote-shell-disabled` | `RemoteAccess.record_shell_allowed` | Empty marker, 0644. Presence means the shell was declined. |
 | `/data/retina-gui/authorized_keys` | `SSHKeyManager` | One public key per line, 0644. |
@@ -241,6 +241,42 @@ The service is restarted, not reloaded: mender-connect reads its config only at 
 ### Order: enforce, then record
 
 The route calls `mender_connect.set_shell_enabled()` first and only then `remote_access.record_shell_allowed()`, skipping the record if enforcement failed. The reverse order would leave the marker, and therefore the upstream `remote_shell` inventory attribute, claiming the shell was declined while mender-connect kept serving it.
+
+### One flip at a time
+
+A flip is a read-modify-write of `mender-connect.conf`, a restart of the service, and then the
+marker. Two opposite flips arriving together (the wizard and the Configuration page, or a double
+click) used to interleave: both read the conf, both wrote it, both restarted the service, and then
+each recorded its own choice, so the conf could end up saying one thing and the marker the other,
+with the inventory attribute following the marker. `routes/remote_access.py` holds `_switch_lock`
+across enforce-and-record, so each flip runs whole and the last successful one wins in both
+places. It is a `threading.Lock`, not a file lock: retina-gui is one process, and nothing outside
+it writes these two files while it runs (`_reapply_shell_agreement` runs at startup, before any
+request). Found by sending two opposite requests at the same moment on a test node.
+
+`remote-access.json` has the same shape of problem: the support toggle and the password routes
+each rewrite the whole file from what they read. `RemoteAccess._update` holds its own lock, so a
+password save that overlaps a toggle to Off cannot write the old `enabled` back.
+
+### A failed restart
+
+`set_shell_enabled` writes the conf before it restarts mender-connect, and the route records
+nothing when the restart fails. Left alone, the conf would then disagree with the record, and in
+the worse direction: a refused flip to On leaves the page showing Off while the conf allows a
+shell, which opens at the service's next start. So on a failed restart it puts the previous conf
+back and starts the service on it again, and logs that it did.
+
+The restart most often fails on systemd's start limit. mender-connect's unit allows 5 starts in
+10 seconds (`StartLimitBurst=5`, `StartLimitIntervalUSec=10s`, checked on a test node), and a
+few quick flips reach that: the sixth fails with "start request repeated too quickly", and every
+flip after it fails too, with mender-connect (file transfer included) down until something runs
+`systemctl reset-failed`. `_restart` runs `reset-failed` before every restart, which clears the
+count, so an owner's flips never reach the limit. A crash loop of mender-connect on its own is
+still stopped by the limit: only a flip clears it.
+
+Startup's repair is the exception. There the record is the authority and the new conf matches
+it, so `_reapply_shell_agreement` passes `rollback=False` and keeps the conf for the service's
+next start.
 
 ### Re-applied at startup
 

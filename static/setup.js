@@ -257,18 +257,32 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
         document.body.appendChild(overlay);
     }
 
-    // Single beforeunload guard for the whole wizard. On the location step it
-    // also releases the SDR so retina-spectrum stops if the owner leaves.
+    // Single beforeunload guard for the whole wizard: the "Leave site?" dialog only.
     function handleBeforeUnload(e) {
-        if (steps[currentIndex] && steps[currentIndex].name === 'location') {
-            var fd = new FormData();
-            fd.append('csrf_token', csrfToken);
-            if (navigator.sendBeacon) navigator.sendBeacon('/api/mode/release-spectrum', fd);
-        }
         e.preventDefault();
         e.returnValue = '';
     }
     window.addEventListener('beforeunload', handleBeforeUnload);
+
+    // Leaving the location step returns the node to radar. pagehide, not
+    // beforeunload: beforeunload fires before the owner answers the dialog,
+    // so Stay would still stop the scan. Not in demo mode: sendBeacon skips
+    // the fake fetch and would reach the real node.
+    // See docs/features/setup-wizard.md#leaving-the-page
+    function onLocationStep() {
+        return !!(steps[currentIndex] && steps[currentIndex].name === 'location');
+    }
+    window.addEventListener('pagehide', function() {
+        if (demoMode || !onLocationStep() || !navigator.sendBeacon) return;
+        var fd = new FormData();
+        fd.append('csrf_token', csrfToken);
+        navigator.sendBeacon('/api/mode/release-spectrum', fd);
+    });
+    // Back can restore this page from the back-forward cache after the beacon
+    // went: start the location step's scan again.
+    window.addEventListener('pageshow', function(e) {
+        if (e.persisted && onLocationStep()) restartLocationScan();
+    });
 
     // ── Demo mode: fakes some API calls, not all ─────────
     // See docs/features/setup-wizard.md#demo-and-dev-modes
@@ -319,7 +333,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
     // Shared state for spectrum wizard activation (location step)
     var rfSse = null;
     var rfSseReconnectTimer = null;
-    var wizardWasMode = null;
+    var spectrumRequested = false; // the location step asked for spectrum, so leaving reverts to radar
     var connectRfSse = null; // defined inside enterHooks.location on first entry
     var locationActive = false;    // guards against dangling fetch resolving after leave
     var pendingModeSwitch = null;  // tracks in-flight /api/mode POST so the leave hook can serialise the revert
@@ -967,23 +981,33 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
         if (abortAddressLookups) abortAddressLookups();
         clearTimeout(rfSseReconnectTimer); rfSseReconnectTimer = null;
         if (rfSse) { rfSse.close(); rfSse = null; }
-        var targetMode = wizardWasMode;
-        wizardWasMode = null;
+        var revert = spectrumRequested;
+        spectrumRequested = false;
         var pending = pendingModeSwitch;
         pendingModeSwitch = null;
-        // No revert: spectrum never started, or it was already the mode.
-        if (!targetMode || targetMode === 'spectrum') return;
+        // Always back to radar, whatever the mode was on entry: every later
+        // step needs it. See docs/features/setup-wizard.md#location
+        if (!revert) return;
         var scanStatus = document.getElementById('scanStatus');
         if (scanStatus) { scanStatus.textContent = 'Reverting to radar mode…'; scanStatus.style.display = ''; }
         // Wait for any in-flight spectrum switch first, so two docker
         // operations never race.
         return (pending || Promise.resolve()).then(function() {
-            return postJSON('/api/mode', { mode: targetMode });
+            return postJSON('/api/mode', { mode: 'radar' });
         }).then(
             function() { if (scanStatus) scanStatus.style.display = 'none'; },
             function() { if (scanStatus) scanStatus.style.display = 'none'; }
         );
     };
+
+    // The page came back from the back-forward cache after the pagehide
+    // beacon returned the node to radar: ask for spectrum again.
+    function restartLocationScan() {
+        locationActive = false;
+        clearTimeout(rfSseReconnectTimer); rfSseReconnectTimer = null;
+        if (rfSse) { rfSse.close(); rfSse = null; }
+        enterHooks.location();
+    }
 
     enterHooks.location = function() {
         // Start retina-spectrum on every entry. Idempotent, and a no-op if
@@ -994,13 +1018,8 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
         var scanStatus = document.getElementById('scanStatus');
         scanStatus.textContent = 'Starting spectrum analyser…';
         scanStatus.style.display = '';
-        pendingModeSwitch = fetch('/api/mode')
-            .then(function(r) { return r.json(); })
-            .then(function(d) {
-                if (!locationActive) return;
-                wizardWasMode = d.mode || 'radar';
-                return postJSON('/api/mode', { mode: 'spectrum' });
-            })
+        spectrumRequested = true;
+        pendingModeSwitch = postJSON('/api/mode', { mode: 'spectrum' })
             .then(function() {
                 if (locationActive && connectRfSse) connectRfSse();
             })

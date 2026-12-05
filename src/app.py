@@ -117,7 +117,9 @@ def _reapply_shell_agreement():
         # replacement: it could widen access rather than restore it.
         if actual is None or actual == wanted:
             return
-        ok, error = mender_connect.set_shell_enabled(wanted)
+        # No rollback: the record is the authority here, so a conf that
+        # matches it stays even if the restart fails, for the next start.
+        ok, error = mender_connect.set_shell_enabled(wanted, rollback=False)
         if ok:
             app.logger.warning(
                 "Re-applied the remote shell agreement: the owner has it %s, "
