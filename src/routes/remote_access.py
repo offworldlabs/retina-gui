@@ -21,12 +21,10 @@ from remote_access import generate_password
 
 bp = Blueprint('remote_access', __name__)
 
-# One switch flip at a time. Each flip is a read-modify-write of a file plus
-# a marker, and two opposite flips arriving together (the wizard and the
-# Configuration page, or a double click) interleaved to leave
-# mender-connect.conf saying one thing and the marker the other. retina-gui is
-# one process, so an in-process lock serialises every writer.
-# See docs/features/remote-access.md#one-flip-at-a-time.
+# One shell flip at a time: enforce (mender-connect.conf, restart) and record
+# (the marker) must run whole, or two opposite flips interleave and leave the
+# conf and the marker disagreeing. retina-gui is one process, so an
+# in-process lock is enough. See docs/features/remote-access.md#one-flip-at-a-time.
 _switch_lock = threading.Lock()
 
 
@@ -134,10 +132,8 @@ def toggle():
     from app import remote_access
 
     enabled = str(request.form.get('enabled', '')).lower() in ('1', 'true', 'on', 'yes')
-    with _switch_lock:
-        ok, error = remote_access.set_enabled(enabled)
-        if not ok:
-            return jsonify({"ok": False, "error": error}), 400
-        status = remote_access.status()
-    return jsonify({"ok": True, **status})
+    ok, error = remote_access.set_enabled(enabled)
+    if not ok:
+        return jsonify({"ok": False, "error": error}), 400
+    return jsonify({"ok": True, **remote_access.status()})
 

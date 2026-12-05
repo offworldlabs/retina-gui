@@ -157,7 +157,16 @@ def test_the_service_is_restarted(connect):
     """mender-connect reads its config only at startup, so without this the
     daemon keeps serving the previous answer while the file claims otherwise."""
     connect.set_shell_enabled(False)
-    assert connect.calls == [["systemctl", "restart", "mender-connect"]]
+    assert connect.calls[-1] == ["systemctl", "restart", "mender-connect"]
+
+
+def test_the_start_limit_is_cleared_before_the_restart(connect):
+    """mender-connect allows 5 starts in 10 s. Without reset-failed a few
+    quick flips trip it, and every later flip fails with the service down.
+    See docs/features/remote-access.md#a-failed-restart."""
+    connect.set_shell_enabled(False)
+    assert connect.calls == [["systemctl", "reset-failed", "mender-connect"],
+                             ["systemctl", "restart", "mender-connect"]]
 
 
 # ── refusing ─────────────────────────────────────────────────────
@@ -201,6 +210,51 @@ def test_a_failed_restart_is_reported(conf, monkeypatch):
     ok, error = MenderConnect(conf_path=str(conf)).set_shell_enabled(False)
     assert ok is False
     assert "not found" in error
+
+
+def _failing_first_restart(monkeypatch, failures=1):
+    """systemctl that refuses the first `failures` restarts, recording every call."""
+    import mender_connect as module
+    calls = []
+
+    class Result:
+        def __init__(self, rc):
+            self.returncode = rc
+            self.stderr = b"Start request repeated too quickly." if rc else b""
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        restarts = sum(1 for c in calls if c[1] == "restart")
+        return Result(1 if cmd[1] == "restart" and restarts <= failures else 0)
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    return calls
+
+
+def test_a_failed_restart_puts_the_previous_config_back(conf, monkeypatch, caplog):
+    """The route does not record a failed flip. Left in place, the new conf
+    would open the shell at the service's next start against a record that
+    says declined. See docs/features/remote-access.md#a-failed-restart."""
+    mc = MenderConnect(conf_path=str(conf))
+    _failing_first_restart(monkeypatch, failures=0)
+    assert mc.set_shell_enabled(False) == (True, None)
+
+    calls = _failing_first_restart(monkeypatch, failures=1)
+    ok, error = mc.set_shell_enabled(True)
+    assert ok is False and "too quickly" in error
+    assert mc.is_shell_enabled() is False, "the refused flip's conf was left in place"
+    # And the service is started again on the restored conf.
+    assert [c[1] for c in calls].count("restart") == 2
+    assert "previous config put back" in caplog.text
+
+
+def test_without_rollback_a_failed_restart_keeps_the_new_config(conf, monkeypatch):
+    """Startup's repair: the record is the authority, so its conf stays."""
+    mc = MenderConnect(conf_path=str(conf))
+    _failing_first_restart(monkeypatch, failures=1)
+    ok, _ = mc.set_shell_enabled(False, rollback=False)
+    assert ok is False
+    assert mc.is_shell_enabled() is False
 
 
 def test_dev_mode_writes_without_restarting(tmp_path, monkeypatch):

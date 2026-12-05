@@ -10,6 +10,7 @@ import re
 import secrets
 import subprocess
 import tempfile
+import threading
 import time
 
 # The password is stored in plaintext and compared in constant time. There is no
@@ -69,6 +70,9 @@ class RemoteAccess:
     def __init__(self, state_file):
         self.state_file = state_file
         self.data_dir = os.path.dirname(state_file)
+        # Every write is a read-modify-write of the whole file, so a password
+        # save overlapping the toggle would write back the old `enabled`.
+        self._write_lock = threading.Lock()
 
     # ── reading ──────────────────────────────────────────────────
 
@@ -182,22 +186,23 @@ class RemoteAccess:
         return self._update(enabled=bool(enabled))
 
     def _update(self, **changes):
-        state = self._read()
-        state.update(changes)
-        state["updated_at"] = int(time.time())
-        try:
-            os.makedirs(self.data_dir, exist_ok=True)
-            # 0600 before any content is written, so the plaintext password is
-            # never world-readable.
-            fd, tmp_path = tempfile.mkstemp(dir=self.data_dir)
-            os.chmod(tmp_path, 0o600)
-            with os.fdopen(fd, "w") as f:
-                json.dump(state, f)
-            os.rename(tmp_path, self.state_file)
-        except OSError as e:
-            return False, f"Could not save remote access settings: {e}"
+        with self._write_lock:
+            state = self._read()
+            state.update(changes)
+            state["updated_at"] = int(time.time())
+            try:
+                os.makedirs(self.data_dir, exist_ok=True)
+                # 0600 before any content is written, so the plaintext password
+                # is never world-readable.
+                fd, tmp_path = tempfile.mkstemp(dir=self.data_dir)
+                os.chmod(tmp_path, 0o600)
+                with os.fdopen(fd, "w") as f:
+                    json.dump(state, f)
+                os.rename(tmp_path, self.state_file)
+            except OSError as e:
+                return False, f"Could not save remote access settings: {e}"
 
-        self._sync_marker()
+            self._sync_marker()
         return True, None
 
     def publish_marker(self):

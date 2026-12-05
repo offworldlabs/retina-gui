@@ -420,63 +420,131 @@ class TestRestartLockCoverage:
         assert mock_run.call_count == 0
         assert elapsed < 5, f"waited {elapsed:.1f}s — timeout not honoured"
 
-    def test_release_spectrum_takes_the_lock(self, app_client, temp_dir, monkeypatch):
+
+class TestLeaveBeacon:
+    """POST /api/mode/release-spectrum, sent on pagehide from the location step.
+    See docs/features/sdr-mode.md#the-leave-beacon."""
+
+    @pytest.fixture(autouse=True)
+    def _beacon(self, app_client, temp_dir, monkeypatch):
         import app as app_module
-        monkeypatch.setattr(app_module, 'DATA_DIR', temp_dir)
-
-        held = []
-        with patch('subprocess.run') as mock_run:
-            mock_run.side_effect = lambda *a, **k: (
-                held.append(is_locked(temp_dir)), MagicMock(returncode=0))[1]
-            response = app_client.post('/api/mode/release-spectrum')
-
-        assert response.status_code == 204
-        assert held and all(held)
-        assert is_locked(temp_dir) is False
-
-    def test_release_spectrum_gives_up_quickly_when_busy(self, app_client, temp_dir, monkeypatch):
-        """A sendBeacon nobody waits on must not block the request thread,
-        and must not claim radar when it did nothing."""
-        import app as app_module
-        import restart_lock as rl
         import routes.sdr as mode_module
         monkeypatch.setattr(app_module, 'DATA_DIR', temp_dir)
-        monkeypatch.setattr(rl, 'OPPORTUNISTIC_TIMEOUT_SECONDS', 0.1)
+        monkeypatch.setattr(mode_module, 'LEAVE_BEACON_GRACE_SECONDS', 0)
+        monkeypatch.setattr(mode_module, '_spectrum_requested_at', None)
         mode_module._write_mode('spectrum')
+        self.client = app_client
+        self.temp_dir = temp_dir
+        self.mode = mode_module
+        self.app = app_module
 
-        with restart_lock(temp_dir):
-            with patch('subprocess.run') as mock_run:
-                started = time.monotonic()
-                response = app_client.post('/api/mode/release-spectrum')
-                elapsed = time.monotonic() - started
-
+    def _send(self, **run_kwargs):
+        with patch('subprocess.run', **run_kwargs) as mock_run:
+            response = self.client.post('/api/mode/release-spectrum')
         assert response.status_code == 204
-        assert mock_run.call_count == 0
-        assert elapsed < 5, f"blocked for {elapsed:.1f}s on a fire-and-forget beacon"
-        assert mode_module.get_current_mode() == 'spectrum'
+        return [' '.join(str(a) for a in c.args[0]) for c in mock_run.call_args_list]
 
-    def test_release_spectrum_brings_the_radar_back(self, app_client, temp_dir, monkeypatch):
+    def test_brings_the_radar_back(self):
         """The owner has gone. Stopping retina-spectrum and writing radar
-        left the radar containers stopped, blah2 down until the watchdog's
-        next run; the beacon does the whole return, like the radar switch."""
-        import app as app_module
-        import routes.sdr as mode_module
-        monkeypatch.setattr(app_module, 'DATA_DIR', temp_dir)
-        mode_module._write_mode('spectrum')
-
-        with patch('subprocess.run') as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
-            response = app_client.post('/api/mode/release-spectrum')
-
-        assert response.status_code == 204
-        commands = [' '.join(str(a) for a in c.args[0]) for c in mock_run.call_args_list]
+        left blah2 stopped until the watchdog's next run; the beacon does the
+        whole return, like the radar switch."""
+        commands = self._send(return_value=MagicMock(returncode=0))
         assert any('stop retina-spectrum' in c for c in commands)
         assert any('rm -sf retina-spectrum' in c for c in commands)
         ups = [c for c in commands if 'up -d --force-recreate blah2' in c]
         assert ups, commands
         # Radar is written once the stack is up, not before the teardown.
-        assert mode_module.get_current_mode() == 'radar'
-        assert commands.index(ups[0]) > commands.index(next(c for c in commands if 'stop retina-spectrum' in c))
+        assert self.mode.get_current_mode() == 'radar'
+        assert commands.index(ups[0]) > commands.index(
+            next(c for c in commands if 'stop retina-spectrum' in c))
+
+    def test_takes_the_lock(self):
+        held = []
+        self._send(side_effect=lambda *a, **k: (
+            held.append(is_locked(self.temp_dir)), MagicMock(returncode=0))[1])
+        assert held and all(held)
+        assert is_locked(self.temp_dir) is False
+
+    def test_a_failed_step_still_writes_radar_and_logs(self, caplog):
+        """_enforce_radar_mode_locked raises on a timeout. The watchdog does
+        nothing outside radar mode, so radar must still be written, and a
+        beacon nobody reads must say what went wrong."""
+        def run(cmd, **kwargs):
+            if 'stop' in cmd and 'retina-spectrum' in cmd:
+                raise subprocess.TimeoutExpired(cmd, 60)
+            return MagicMock(returncode=0)
+
+        with caplog.at_level('ERROR'):
+            self._send(side_effect=run)
+        assert self.mode.get_current_mode() == 'radar'
+        assert 'return to radar failed' in caplog.text.lower()
+
+    def test_a_busy_lock_leaves_the_mode_alone(self, monkeypatch, caplog):
+        """It must not claim radar when it did nothing, and must say so."""
+        import restart_lock as rl
+        monkeypatch.setattr(rl, 'DEFAULT_TIMEOUT_SECONDS', 0.1)
+        with restart_lock(self.temp_dir), caplog.at_level('WARNING'):
+            commands = self._send()
+        assert commands == []
+        assert self.mode.get_current_mode() == 'spectrum'
+        assert 'lock still busy' in caplog.text
+
+    def test_does_nothing_outside_spectrum(self):
+        """Demo mode never leaves radar, and the step may already have reverted."""
+        self.mode._write_mode('radar')
+        assert self._send() == []
+        assert self.mode.get_current_mode() == 'radar'
+
+    @pytest.mark.parametrize('guard', ['running', 'lock_file', 'update'])
+    def test_refuses_during_calibration_or_an_update(self, guard, caplog):
+        """Like set_mode: the return stops blah2 and restarts sdrplay, which
+        would pull the SDR from a run or race an install."""
+        dev = self.app.device_state
+        patches = {
+            'running': patch.object(self.app.calibrator, 'is_running', return_value=True),
+            'lock_file': patch.object(dev, 'is_calibration_locked', return_value=(True, None)),
+            'update': patch.object(dev, 'is_any_update_in_progress',
+                                   return_value=(True, 'Installing retina-node')),
+        }
+        with patches[guard], caplog.at_level('WARNING'):
+            commands = self._send()
+        assert commands == []
+        assert self.mode.get_current_mode() == 'spectrum'
+        assert 'not returning to radar' in caplog.text.lower()
+
+    def test_a_reload_asking_for_spectrum_again_cancels_it(self, monkeypatch):
+        """A reload sends the beacon, then the new page asks for spectrum. The
+        newer request wins, so the reload does not tear the scan down."""
+        statuses = []
+
+        def new_page():
+            with self.app.app.test_client() as c:
+                r = c.post('/api/mode', data=json.dumps({'mode': 'spectrum'}),
+                           content_type='application/json')
+            statuses.append(r.status_code)
+
+        def reload_during_grace(seconds):
+            t = threading.Thread(target=new_page)
+            t.start()
+            t.join()
+
+        monkeypatch.setattr(self.mode.time, 'sleep', reload_during_grace)
+        commands = self._send(return_value=MagicMock(returncode=0))
+        assert statuses == [200]
+        # Only the new page's switch ran: nothing tore spectrum down.
+        assert not any('retina-spectrum' in c and ('stop' in c or 'rm' in c) for c in commands)
+        assert not any('force-recreate' in c for c in commands)
+        assert self.mode.get_current_mode() == 'spectrum'
+
+    def test_a_spectrum_request_before_the_beacon_does_not_cancel_it(self):
+        """Sent half a second into the location step's own switch: it waits
+        the switch out, then returns to radar."""
+        with patch('subprocess.run', return_value=MagicMock(returncode=0)):
+            self.client.post('/api/mode', data=json.dumps({'mode': 'spectrum'}),
+                             content_type='application/json')
+        commands = self._send(return_value=MagicMock(returncode=0))
+        assert any('up -d --force-recreate blah2' in c for c in commands)
+        assert self.mode.get_current_mode() == 'radar'
 
 
 class TestNoSelfDeadlock:

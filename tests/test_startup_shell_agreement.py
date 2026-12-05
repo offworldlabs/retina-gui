@@ -30,12 +30,14 @@ class FakeMenderConnect:
         self.ok = ok
         self.error = error
         self.calls = []
+        self.rollbacks = []
 
     def is_shell_enabled(self):
         return self._enabled
 
-    def set_shell_enabled(self, enabled):
+    def set_shell_enabled(self, enabled, rollback=True):
         self.calls.append(enabled)
+        self.rollbacks.append(rollback)
         return (self.ok, self.error)
 
 
@@ -58,6 +60,13 @@ def test_an_update_that_re_enabled_the_shell_is_repaired(startup):
     """The defect this exists for: owner declined, update reverted it."""
     mc = startup(recorded=False, on_disk=True)
     assert mc.calls == [False]
+
+
+def test_the_repair_is_not_rolled_back_when_the_restart_fails(startup):
+    """Here the record is the authority, so a conf matching it must stay for
+    the service's next start rather than be put back to the update's.
+    See docs/features/remote-access.md#a-failed-restart."""
+    assert startup(recorded=False, on_disk=True).rollbacks == [False]
 
 
 def test_the_reverse_mismatch_is_also_repaired(startup):

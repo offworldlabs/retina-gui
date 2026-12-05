@@ -29,7 +29,7 @@ DEFAULT_TIMEOUT_SECONDS = 90
 # wait out a long-running operation ahead of it rather than fail.
 BACKGROUND_TIMEOUT_SECONDS = 600
 
-# Fire-and-forget callers (GUI startup, the wizard's navigate-away beacon).
+# Fire-and-forget callers (GUI startup).
 # Whoever holds the lock is already doing a restart that subsumes theirs.
 OPPORTUNISTIC_TIMEOUT_SECONDS = 10
 

@@ -485,7 +485,7 @@ by the kernel, not the content.
 | --- | --- | --- |
 | `DEFAULT_TIMEOUT_SECONDS` | 90 | Callers on a request thread: `set_mode` (`/api/mode`), and `enforce_radar_mode` (wizard completion, and the Mender install recovery path). Also the default for `run_config_merger_and_restart` when no timeout is passed. A whole restart is about 45 s, so this covers one queued operation plus headroom. |
 | `BACKGROUND_TIMEOUT_SECONDS` | 600 | The `ApplyService` worker, which is not attached to a request. |
-| `OPPORTUNISTIC_TIMEOUT_SECONDS` | 10 | Fire-and-forget callers: GUI startup, and the wizard's navigate-away beacon (`/api/mode/release-spectrum`). Whoever holds the lock is already doing a restart that subsumes what these wanted (both only stop retina-spectrum, which every restart path does anyway), and blocking startup behind a long restart would be worse than skipping. |
+| `OPPORTUNISTIC_TIMEOUT_SECONDS` | 10 | Fire-and-forget callers: GUI startup. Whoever holds the lock is already doing a restart that subsumes what startup wanted (it only stops retina-spectrum, which every restart path does anyway), and blocking startup behind a long restart would be worse than skipping. The wizard's leave beacon uses the default instead: see [sdr-mode.md](features/sdr-mode.md#the-leave-beacon). |
 
 ### Coupling with blah2-arm
 

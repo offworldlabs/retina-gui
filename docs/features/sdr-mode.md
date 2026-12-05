@@ -53,7 +53,29 @@ Leaving radar, the mode is written first so the watchdog's guard applies immedia
 
 - `enforce_radar_mode` stops spectrum, SDRconnect and blah2, restarts the SDRplay service and force-recreates the radar containers. It is called on wizard completion, so the node is always left in radar mode whatever happened during the wizard, and by the Mender install path to recover a failed install from a background thread, where nothing else coordinates it with a concurrent apply. It takes the restart lock and never raises, including when it fails to get the lock: whoever holds the lock is already restarting the stack. Because nobody waits on its callers, it logs each way it can fall short: a busy lock, an exception such as a timed-out `docker` command, and a non-zero exit from the final `up`.
 - That `up` also merges the config. retina-node's compose makes blah2, blah2-api and retina-tracker (and tar1090, which this `up` does not recreate) depend on `config-merger` with `condition: service_completed_successfully`, so `up` runs the merger first and picks up whatever `user.yml` holds at that moment. Nothing that returns to radar needs a separate merge. The flip side: when the merger fails, blah2, blah2-api, retina-tracker and blah2-host (which waits for blah2) do not start at all, and the `up` exit code is the only sign of it.
-- `POST /api/mode/release-spectrum` is sent by `navigator.sendBeacon` when the user leaves the wizard's location step mid-flow. It does the whole return (`_enforce_radar_mode_locked`, the same steps as the radar switch) and then writes `radar`, returning 204. It used to stop and remove retina-spectrum and write `radar` without bringing the radar containers back: the owner had gone, blah2 was still stopped from the switch into spectrum, and the node was down until the watchdog's next run, which only acts in radar mode. Sent half a second into a spectrum switch, it waited out the switch and then tore down what the switch had just started. It uses the opportunistic lock timeout: nobody waits on a beacon, and a holder that outlasts the timeout is an apply or `enforce_radar_mode`, both of which end in radar themselves. `radar` is written after the bring-up even when a step in it failed (the helper never raises), so the watchdog repairs what is left rather than leaving blah2 alone under a mode file still saying `spectrum`. The cost is on a reload of the location step: the beacon's return to radar runs first, and the step's own switch back into spectrum waits for the lock behind it, so the page is in spectrum again after roughly the length of a radar switch rather than at once.
+- `POST /api/mode/release-spectrum`, the wizard's leave beacon, does the same return when the owner leaves the location step. See [The leave beacon](#the-leave-beacon).
+
+### The leave beacon
+
+The wizard's location step switches the node into spectrum for its RF scan and switches back when the owner moves on. When the owner leaves the page instead (closes the tab, reloads, navigates away), the page sends `navigator.sendBeacon` to `POST /api/mode/release-spectrum` from `pagehide` (see [setup-wizard.md](setup-wizard.md#leaving-the-page)). Nobody reads its 204, so every way it declines or fails is logged.
+
+It does the whole return to radar (`_enforce_radar_mode_locked`, the radar switch's steps) and then writes `radar`. It used to stop and remove retina-spectrum, write `radar`, and leave the radar containers stopped: blah2 was still down from the switch into spectrum, and the node stayed off the air until the watchdog's next run.
+
+In order, it:
+
+1. Waits `LEAVE_BEACON_GRACE_SECONDS` (5 s) without the lock. A reload sends the beacon and then, about a second later, the new page asks for spectrum again. The wait lets that request arrive first, so a reload does not tear the scan down and start it again.
+2. Takes the restart lock with the default 90 s wait, not the opportunistic 10 s. The location step's own switch into spectrum (2.4 s on a test node), an apply (about a minute) or the watchdog can hold the lock when the owner leaves, and a beacon that gives up leaves the node in spectrum with nobody there and the watchdog idle. If the lock is still busy after 90 s it logs and leaves the mode alone.
+3. With the lock held, declines (and logs why) when:
+   - the mode is not `spectrum`: demo mode never left radar, or the step already switched back;
+   - a `POST /api/mode` for spectrum arrived after the beacon (`_spectrum_requested_at`, set by `set_mode`): the location step is open again, in a reloaded page or another tab;
+   - auto-calibration is running, or an update is in progress: the same refusals as `set_mode`, because the return stops blah2 and restarts sdrplay.
+4. Runs the return. A step that raises (a `docker compose` timeout) is logged, and `radar` is still written afterwards, so the watchdog (which leaves blah2 alone outside radar mode) repairs what is left rather than the node sitting in spectrum with blah2 stopped.
+
+Sent half a second into the location step's switch, the beacon waits the switch out and then returns to radar, because that spectrum request arrived before it.
+
+A reload whose new page takes more than 5 s to ask for spectrum (a very slow page load) still gets the full return to radar and then a switch back into spectrum. The result is correct, only slower.
+
+One window is left open. An owner who closes the tab within moments of entering the step can send the beacon before the step's own spectrum request reaches the server (they travel on separate connections). The beacon then sees a newer spectrum request, declines, and the node stays in spectrum until the wizard is finished, the GUI restarts or the node reboots.
 
 ## Restarting sdrplay_apiService
 
