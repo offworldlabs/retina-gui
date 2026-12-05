@@ -629,6 +629,30 @@ def test_stored_detections_colours_a_record_by_its_aircraft():
     assert "opts.colorFor(r.track_id)" not in script
 
 
+def test_the_wedge_view_states_its_area_and_offers_the_arcs_control(app_client):
+    """See docs/features/tracker.md#coverage-area and #the-arcs-control."""
+    body = app_client.get('/tracker').get_data(as_text=True)
+    # Hidden until the script has an area to state, and only in the wedge view.
+    assert re.search(r'<span class="wedge-area wedge-only" id="wedgeArea" role="status" hidden', body)
+    assert re.findall(r'data-arcs="(\w+)" aria-pressed="(\w+)"', body) == [
+        ('on', 'true'), ('off', 'false')]
+    assert "remember('arcs', v);" in body
+    # A saved value with no button falls back, rather than leaving none pressed.
+    assert "state.arcs = recall('arcs', 'on') === 'off' ? 'off' : 'on';" in body
+    assert 'arcs: state.arcs' in body
+
+    js = app_client.get('/static/tracker-wedge.js').get_data(as_text=True)
+    assert 'function ringAreaKm2' in js
+    assert "opts.units().fmtArea(areaKm2)" in js
+    # The replay draws its arc whatever the control says: only drawTracks reads it.
+    assert js.count('view.arcs') == 1
+    # The Arcs guard wraps the stitched-row lookup; the arcs are keyed per track, so looking up
+    # a joined row's stitch id would draw nothing. See docs/features/tracker.md#stitched-tracks.
+    assert re.search(r"else if \(view\.arcs !== 'off'\) \{\s*//[^\n]*\n\s*var newest = "
+                     r"latestArcs\[r\.ids \? r\.ids\[r\.ids\.length - 1\] : r\.id\];", js)
+    assert 'fmtArea' in app_client.get('/static/units.js').get_data(as_text=True)
+
+
 # ── units ───────────────────────────────────────────────────────────────────
 
 class TestTheUnitsToggle:
