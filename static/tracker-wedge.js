@@ -33,15 +33,20 @@
     var BORESIGHT_INK = '#22252c';
     // A lobe needs this many slices before it has a direction worth stating,
     // and survives a gap of this many unproven slices (a bearing nobody flew).
-    var BORESIGHT_MIN_BINS = 3;
+    var BORESIGHT_MIN_BINS = 6;
     var BORESIGHT_GAP_BINS = 2;
     // 1 is a single bearing, 0 is all round. Below this the lobe is too wide
     // to point anywhere (about 215 degrees of even coverage).
     var BORESIGHT_MIN_FOCUS = 0.5;
+    // The main lobe must hold this share of all the area outside close-in, or
+    // two similar lobes (or a gapped omni pattern) would flip it about.
+    var BORESIGHT_MIN_SHARE = 0.6;
     var BORESIGHT_OVERSHOOT = 1.12;
-    // Not stated until the wedge holds this much evidence: a young wedge's
-    // centre jumps with every new slice.
+    // Not stated until the wedge holds this much evidence: a young or quiet
+    // wedge's centre jumps with every new slice. All are guesses until tuned
+    // on real wedges. See docs/features/tracker.md#effective-boresight
     var BORESIGHT_MIN_AGE_MS = 3600 * 1000;
+    var BORESIGHT_MIN_AIRCRAFT = 10;
     var COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 
     function esc(s) {
@@ -103,13 +108,18 @@
     }
 
     // The effective boresight: the bearing the strongest main lobe is centred
-    // on, each slice weighted by its held range squared (its area). Null when
-    // no lobe is big or narrow enough to point anywhere. It is where the node
-    // sees best, whichever way the antenna is aimed.
+    // on, each slice weighted by its held range squared (its area). Null until
+    // the wedge is an hour old with enough aircraft, and when no lobe is big,
+    // dominant and narrow enough to point anywhere. It is where the node sees
+    // best, whichever way the antenna is aimed.
     // See docs/features/tracker.md#effective-boresight
     function boresightOf(cov) {
-        var held = (cov && cov.held_km) || [], close = (cov && cov.close_in) || [];
-        var n = held.length, binDeg = cov ? cov.bin_deg : 0;
+        if (!cov) return null;
+        // now_ms and since_ms are both the node's clock; a missing one is NaN, so null.
+        if (!(cov.now_ms - cov.since_ms >= BORESIGHT_MIN_AGE_MS)) return null;
+        if (!(cov.aircraft >= BORESIGHT_MIN_AIRCRAFT)) return null;
+        var held = cov.held_km || [], close = cov.close_in || [];
+        var n = held.length, binDeg = cov.bin_deg;
         if (!n || !(binDeg > 0)) return null;
         function main(i) { return held[i] > 0 && !close[i]; }
 
@@ -132,7 +142,7 @@
             }
         }
 
-        var best = null;
+        var best = null, total = 0;
         runs.forEach(function (run) {
             var x = 0, y = 0, w = 0, far = 0;
             run.forEach(function (b) {
@@ -142,12 +152,15 @@
                 w += wb;
                 far = Math.max(far, held[b]);
             });
+            total += w;
             if (!best || w > best.weight) {
                 best = { weight: w, bins: run.length, reachKm: far, focus: Math.sqrt(x * x + y * y) / w,
                          deg: (Math.atan2(x, y) * 180 / Math.PI + 360) % 360 };
             }
         });
         if (!best || best.bins < BORESIGHT_MIN_BINS || best.focus < BORESIGHT_MIN_FOCUS) return null;
+        // The focus test sees only this lobe; the share test sees the rest.
+        if (best.weight < BORESIGHT_MIN_SHARE * total) return null;
         return best;
     }
 
@@ -247,8 +260,7 @@
                     L.polygon(ring, { color: WEDGE_EDGE, weight: 1.4, fillColor: WEDGE_FILL, fillOpacity: 0.12, interactive: false })
                         .addTo(layers.wedge);
                 });
-                // now_ms and since_ms are both the node's clock.
-                boresight = coverage.now_ms - coverage.since_ms >= BORESIGHT_MIN_AGE_MS ? boresightOf(coverage) : null;
+                boresight = boresightOf(coverage);
                 if (boresight) {
                     // Dotted, and a little past the lobe so it shows over the fill.
                     L.polyline([[g.rx.lat, g.rx.lon],
@@ -275,7 +287,7 @@
         }
 
         // Hidden, like the area, when there is no lobe to take a direction from,
-        // and for the wedge's first hour.
+        // and until the wedge holds an hour and enough aircraft.
         function renderBoresight() {
             opts.boresightEl.hidden = !boresight;
             if (boresight) opts.boresightValueEl.textContent = '\u2248 ' + fmtBearing(boresight.deg);

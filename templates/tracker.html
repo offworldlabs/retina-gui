@@ -136,7 +136,8 @@
 .wedge-area { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--color-muted); white-space: nowrap; }
 .wedge-area b { font-size: 15px; font-weight: 600; color: var(--color-text); margin-right: 5px; }
 .wedge-area[hidden] { display: none; }
-.wedge-area + .wedge-area { margin-left: 18px; }
+/* One group, so a readout that wraps on a narrow screen starts flush under the other. */
+.wedge-readouts { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 18px; row-gap: 4px; }
 .hold-chip { font-family: var(--font-mono, monospace); font-size: 10.5px; color: var(--ink-2); white-space: nowrap;
              background: var(--ok-soft); border: 1px solid var(--ok-edge); border-radius: 999px; padding: 3px 9px; }
 .hold-chip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: -1px;
@@ -266,11 +267,13 @@
       <span class="scope-spacer"></span>
       {# Between two spacers, so it sits in the middle of the bar.
          See docs/features/tracker.md#coverage-area #}
-      <span class="wedge-area wedge-only" id="wedgeArea" role="status" hidden
-            title="Estimated ground area of the proven coverage drawn below, close-in slices included. It covers the slices proven in the last 24 hours, so it grows as aircraft pass and shrinks as older passes age out."><b id="wedgeAreaValue"></b>proven coverage</span>
-      {# See docs/features/tracker.md#effective-boresight #}
-      <span class="wedge-area wedge-only" id="wedgeBoresight" role="status" hidden
-            title="The direction this node sees best, from true north: the centre of the strongest lobe of proven coverage, drawn as the dotted line. It comes from where aircraft were detected, whichever way the antenna is aimed. Shown once the wedge holds an hour of data."><b id="wedgeBoresightValue"></b>effective boresight</span>
+      <span class="wedge-readouts wedge-only">
+        <span class="wedge-area wedge-only" id="wedgeArea" role="status" hidden
+              title="Estimated ground area of the proven coverage drawn below, close-in slices included. It covers the slices proven in the last 24 hours, so it grows as aircraft pass and shrinks as older passes age out."><b id="wedgeAreaValue"></b>proven coverage</span>
+        {# See docs/features/tracker.md#effective-boresight #}
+        <span class="wedge-area wedge-only" id="wedgeBoresight" role="status" hidden
+              title="The direction this node sees best, from true north: the centre of the strongest lobe of proven coverage, drawn as the dotted line. It comes from where aircraft were detected, whichever way the antenna is aimed, and leans toward the lobe's longest slices. Shown once the wedge holds an hour of data from at least 10 aircraft, and only when one lobe clearly dominates."><b id="wedgeBoresightValue"></b>effective boresight</span>
+      </span>
       <span class="scope-spacer wedge-only"></span>
 
       <div class="scope-ctl dd-only no-drone no-stored">

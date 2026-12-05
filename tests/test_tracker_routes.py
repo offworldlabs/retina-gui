@@ -8,6 +8,8 @@ the URL nodes were bookmarked under keeps working.
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -667,17 +669,107 @@ def test_the_wedge_view_states_an_effective_boresight(app_client):
     assert '>Effective boresight</span>' in body
 
     js = app_client.get('/static/tracker-wedge.js').get_data(as_text=True)
-    assert 'function boresightOf' in js
     # Close-in slices are overhead traffic, not pattern: they never steer it.
     assert 'function main(i) { return held[i] > 0 && !close[i]; }' in js
-    # Cleared before every draw, so a wedge that stops answering leaves no line or number.
-    assert '            boresight = null;\n            if (g) {' in js
-    # Not in the wedge's first hour, when every new slice would move it.
-    assert 'var BORESIGHT_MIN_AGE_MS = 3600 * 1000;' in js
-    assert ('boresight = coverage.now_ms - coverage.since_ms >= BORESIGHT_MIN_AGE_MS'
-            ' ? boresightOf(coverage) : null;') in js
+    # Every gate lives in boresightOf, which the Node tests below exercise, and
+    # it is cleared before every draw so a wedge that stops answering leaves
+    # no line or number.
+    assert re.search(r'boresight = null;\s*if \(g\) \{', js)
     assert js.count('boresightOf(coverage)') == 1
     assert 'opts.boresightEl.hidden = !boresight;' in js
+
+
+# Runs the page's own boresightOf under Node. See docs/features/tracker.md#effective-boresight.
+_WEDGE_JS = Path(__file__).resolve().parent.parent / 'static' / 'tracker-wedge.js'
+_NODE = shutil.which('node')
+_BORESIGHT_RUNNER = """
+const fs = require('fs');
+global.window = {};
+eval(fs.readFileSync(process.argv[1], 'utf8'));
+const W = window.TrackerWedge;
+const cases = JSON.parse(fs.readFileSync(0, 'utf8'));
+console.log(JSON.stringify(cases.map(c => {
+    const r = W.boresightOf(c);
+    return r ? W.fmtBearing(r.deg) : null;
+})));
+"""
+
+
+def _wedge(lobes, **extra):
+    """A 72-slice coverage answer, an hour and a half old with 30 aircraft.
+
+    lobes: (first_bin, last_bin, km); bins wrap past 71, so (70, 75) lies across north.
+    """
+    held = [0.0] * 72
+    for first, last, km in lobes:
+        for b in range(first, last + 1):
+            held[b % 72] = km
+    cov = {'held_km': held, 'close_in': [False] * 72, 'bin_deg': 5,
+           'now_ms': 90 * 60_000, 'since_ms': 0, 'aircraft': 30}
+    cov.update(extra)
+    return cov
+
+
+def _boresights(*covs):
+    out = subprocess.run([_NODE, '-e', _BORESIGHT_RUNNER, str(_WEDGE_JS)],
+                         input=json.dumps(covs), capture_output=True, text=True, timeout=30, check=True)
+    return json.loads(out.stdout)
+
+
+@pytest.mark.skipif(_NODE is None, reason='node is not installed')
+class TestEffectiveBoresightMaths:
+    def test_a_clear_main_lobe_is_stated(self):
+        assert _boresights(
+            _wedge([(12, 17, 50)]),                    # 60-90 degrees
+            _wedge([(70, 75, 50)]),                    # 350-20 degrees, one lobe across north
+            _wedge([(10, 14, 50), (17, 21, 50)]),      # a two-slice gap is bridged
+            _wedge([(10, 19, 50), (40, 43, 25)]),      # a weak back lobe is ignored
+        ) == ['75° ENE', '5° N', '80° E', '75° ENE']
+
+    def test_two_similar_lobes_state_nothing_rather_than_flip(self):
+        # Without the share test these read 195° SSW, then 15° NNE after one aircraft.
+        assert _boresights(
+            _wedge([(0, 5, 50.0), (36, 41, 50.1)]),
+            _wedge([(0, 5, 51.0), (36, 41, 50.1)]),
+        ) == [None, None]
+
+    def test_omni_coverage_states_nothing_even_with_gaps(self):
+        assert _boresights(
+            _wedge([(0, 71, 60)]),
+            _wedge([(0, 14, 60), (18, 32, 60), (36, 50, 60), (54, 68, 60)]),
+            _wedge([(b, b + 5, 60) for b in range(0, 72, 9)]),
+        ) == [None, None, None]
+
+    def test_too_little_evidence_states_nothing(self):
+        assert _boresights(
+            _wedge([(12, 17, 50)], aircraft=9),
+            _wedge([(12, 17, 50)], now_ms=59 * 60_000),
+            _wedge([(12, 17, 50)], now_ms=None),       # an older tracker without now_ms
+            _wedge([(12, 16, 50)]),                    # five slices
+            _wedge([(13, 15, 12)], aircraft=2, now_ms=61 * 60_000),
+        ) == [None, None, None, None, None]
+        assert _boresights(_wedge([(12, 17, 50)], aircraft=10, now_ms=60 * 60_000)) == ['75° ENE']
+
+    def test_close_in_slices_never_steer_it(self):
+        cov = _wedge([(12, 17, 50), (40, 60, 8)])
+        cov['close_in'] = [8 >= km > 0 for km in cov['held_km']]
+        assert _boresights(cov) == ['75° ENE']
+
+    def test_the_focus_cut_sits_near_215_degrees(self):
+        assert _boresights(_wedge([(0, 42, 50)]), _wedge([(0, 43, 50)])) == ['108° ESE', None]
+
+    def test_empty_and_malformed_answers_state_nothing(self):
+        assert _boresights(
+            _wedge([]),
+            _wedge([(12, 17, 50)], bin_deg=None),
+            {'aircraft': 30, 'now_ms': 90 * 60_000, 'since_ms': 0},
+        ) == [None, None, None]
+
+    def test_bearings_round_onto_the_compass(self):
+        # A lobe centred a hair under 360 prints as 0° N, never 360°.
+        cov = _wedge([(69, 74, 50)])
+        cov['held_km'][69], cov['held_km'][74 % 72] = 50.5, 50.0
+        assert _boresights(cov) == ['0° N']
 
 
 # ── units ───────────────────────────────────────────────────────────────────
