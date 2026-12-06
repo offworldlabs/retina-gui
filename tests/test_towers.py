@@ -178,6 +178,52 @@ class TestTowerSearch:
         assert len(cached['towers']) == 5
         assert [t['callsign'] for t in cached['towers']] == ['T0', 'T1', 'T2', 'T3', 'T4']
 
+    def _search_with(self, mock_get, app_client, areas):
+        import app as app_module
+        towers = [
+            {"callsign": f"T{i}", "frequency_mhz": 500.0 + 6 * i, "latitude": 0, "longitude": 0, "rank": i + 1,
+             **({} if area is None else {"expected_area_km2": area})}
+            for i, area in enumerate(areas)
+        ]
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status.return_value = None
+        mock_resp.json.return_value = {"towers": towers, "count": len(towers)}
+        mock_get.return_value = mock_resp
+        resp = app_client.post('/towers/search', json={'lat': -33.8688, 'lon': 151.2093})
+        assert len(resp.get_json()['towers']) == len(towers)
+        cached = app_module.device_state.get_towers_cache()
+        return [t['callsign'] for t in cached['towers']] if cached else None
+
+    @patch('routes.towers.http_requests.get')
+    def test_search_caches_good_towers_ahead_of_higher_ranked_weak_ones(self, mock_get, app_client):
+        """Auto-Calibrate tries what is cached. The finder's rank is spread
+        across sites, so a tower it ranks first can still be one nothing will
+        be detected on."""
+        kept = self._search_with(mock_get, app_client, [100, 3000, 1000, 9000, 2500, 2600, 2700, 2800])
+        assert kept == ['T1', 'T3', 'T4', 'T5', 'T6']
+
+    @patch('routes.towers.http_requests.get')
+    def test_search_fills_up_with_towers_worth_testing_but_nothing_below(self, mock_get, app_client):
+        kept = self._search_with(mock_get, app_client, [400, 1999.9, 2000, 0, 500, 499.9])
+        assert kept == ['T2', 'T1', 'T4']
+
+    @patch('routes.towers.http_requests.get')
+    def test_search_with_nothing_worth_keeping_still_moves_the_saved_position(self, mock_get, app_client):
+        """The cache's lat/lon is where /set-up resumes the search after a
+        reload. Leaving an older site's file in place sent the reloaded search,
+        and the tower save after it, to the old site."""
+        import app as app_module
+        app_module.device_state.save_towers_cache(1.0, 2.0, [{"callsign": "KTST-TV", "latitude": 1, "longitude": 2}])
+        kept = self._search_with(mock_get, app_client, [10, 499, 0])
+        assert kept == []
+        cached = app_module.device_state.get_towers_cache()
+        assert (cached['lat'], cached['lon']) == (-33.8688, 151.2093)
+
+    @patch('routes.towers.http_requests.get')
+    def test_search_with_one_unrated_tower_among_rated_ones_does_not_keep_it(self, mock_get, app_client):
+        kept = self._search_with(mock_get, app_client, [None, 5000, 700])
+        assert kept == ['T1', 'T2']
+
     @patch('routes.towers.http_requests.get')
     def test_search_trims_an_overlong_name_before_caching(self, mock_get, app_client):
         """Picking a preset assigns straight into location.tx_name, which
@@ -977,35 +1023,115 @@ class TestTowerStepPresentation:
         panel = self._towers_panel(app_client)
         for header in ['Detect Area (km&sup2;)', 'Point', 'Callsign', 'Location',
                        'Altitude (m)', 'Ant. Height (m)', 'Freq (MHz)', 'Band',
-                       'EIRP', 'Distance', 'Bearing', 'Rx Power', 'Rank Tier']:
+                       'EIRP', 'ERP', 'Distance', 'Bearing', 'Rx Power', 'Rank Tier']:
             assert '<th' in panel and header in panel, header
         assert 'Suit.' not in panel
 
-    def test_detect_area_sits_beside_the_rank(self, app_client):
-        """The ranking is built on it. At the far end of the row it reads as
-        an afterthought to the number it actually explains."""
+    # The order tower-finder's own table now uses, with Keep in front: what to
+    # pick, what it is, how good and how strong, where to aim, then where the
+    # tower stands.
+    COLUMN_ORDER = ['Keep', '#', 'Rank Tier', 'Callsign', 'Freq (MHz)', 'Band',
+                    'Detect Area (km&sup2;)', 'EIRP', 'ERP', 'Rx Power', 'Point', 'Location',
+                    'Lat', 'Long', 'Altitude (m)', 'Ant. Height (m)', 'Distance', 'Bearing']
+
+    def _headings(self, app_client):
+        import re
         panel = self._towers_panel(app_client)
-        assert panel.index('Detect Area') < panel.index('>Callsign<')
-        assert panel.index('Rank Tier') > panel.index('Rx Power')
+        head = panel[panel.index('<thead>'):panel.index('</thead>')]
+        cells = re.findall(r'<th\b([^>]*)>(.*?)</th>', head, flags=re.S)
+        return [(attrs, re.sub(r'<[^>]+>', '', inner).strip()) for attrs, inner in cells]
 
-    def test_tier_is_derived_from_rank_not_from_area(self, app_client):
-        """The finder ranks with diversity folded in, so a tower with the
-        larger expected area can sit below one with a smaller one. A tier
-        taken from the area would visibly contradict the # beside it."""
-        js = self._setup_js()
-        body = js[js.index('function rankTier('):js.index('// 16-point compass')]
-        assert 'rank' in body and 'total' in body
-        assert 'expected_area' not in body
-        assert 'rankTier(t.rank, towers.length)' in js
+    def test_columns_are_in_the_finders_order(self, app_client):
+        assert [label for _, label in self._headings(app_client)] == self.COLUMN_ORDER
 
-    def test_tier_labels_and_ramp_match_the_finder(self, app_client):
+    def test_cells_are_written_in_the_same_order_as_the_headings(self, app_client):
+        """The headings are markup and the cells are a string in setup.js: the
+        two only line up if someone keeps them lined up."""
         js = self._setup_js()
-        for label in ['Best', 'Upper', 'Middle', 'Lower', 'Worst']:
+        row = js[js.index("tr.innerHTML ="):js.index("tr._tower = t;")]
+        marks = ['tower-keep', 'rank-badge', 'class="tier"', 'class="callsign"', 't.frequency_mhz',
+                 'BAND_CLASS', 'detect-area', 't.eirp_dbm) + \' dBm', 'erp">', 't.received_power_dbm',
+                 "'<td>' + point", 't.name', 't.latitude', 't.longitude', 't.altitude_m',
+                 't.antenna_height_m', 't.distance_km', 't.bearing_deg']
+        positions = [row.index(mark) for mark in marks]
+        assert positions == sorted(positions)
+        assert row.count('<td') == len(self.COLUMN_ORDER)
+
+    def test_the_phone_keeps_what_a_choice_is_made_on(self, app_client):
+        shown = [label for attrs, label in self._headings(app_client) if 'hide-mobile' not in attrs]
+        assert shown == ['Keep', '#', 'Rank Tier', 'Callsign', 'Freq (MHz)', 'Band',
+                         'Detect Area (km&sup2;)', 'Point', 'Distance']
+
+    def test_every_heading_but_keep_sorts(self, app_client):
+        """Each names an entry in setup.js's TOWER_SORTS; a key the script
+        does not know would be a heading that does nothing when clicked."""
+        import re
+        js = self._setup_js()
+        table = js[js.index('var TOWER_SORTS = {'):js.index('function sortTowers(')]
+        known = set(re.findall(r'^\s+(\w+):\s+\{ first:', table, flags=re.M))
+        for attrs, label in self._headings(app_client):
+            if label == 'Keep':
+                assert 'data-sort' not in attrs
+                continue
+            key = re.search(r'data-sort="(\w+)"', attrs)
+            assert key and key.group(1) in known, label
+        panel = self._towers_panel(app_client)
+        assert panel.count('class="tower-sort"') == len(self.COLUMN_ORDER) - 1
+
+    def test_tier_is_the_detect_area_in_three_bands(self, app_client):
+        """It was the rank's quintile, which called a fifth of any list Best.
+        Fixed thresholds mean a site with nothing usable says so."""
+        js = self._setup_js()
+        body = js[js.index('function rankTier('):js.index('// The towers kept to begin with')]
+        assert 'expected_area_km2' in body
+        assert 'total' not in body
+        assert 'rankTier(t)' in js and 'rankTier(t.rank' not in js
+        for label in ['Good', 'Worth testing', 'Unlikely usable']:
             assert "label: '" + label + "'" in js
+        for gone in ['Best', 'Upper', 'Middle', 'Lower', 'Worst']:
+            assert "label: '" + gone + "'" not in js
+
+    def test_tier_thresholds_match_the_route_that_caches_by_default(self, app_client):
+        """The page decides what starts ticked and the route decides what an
+        older page's search caches. Two copies of one rule, pinned together."""
+        import re
+
+        from routes import towers
+        js = self._setup_js()
+        good = int(re.search(r'var GOOD_AREA_KM2 = (\d+);', js).group(1))
+        testing = int(re.search(r'var TESTING_AREA_KM2 = (\d+);', js).group(1))
+        assert (good, testing) == (towers.DEFAULT_KEEP_GOOD_AREA_KM2, towers.DEFAULT_KEEP_TESTING_AREA_KM2)
+        assert (good, testing) == (2000, 500)
+
+    def test_the_ramp_the_tiers_use_exists(self, app_client):
         css = self._common_css()
-        for n in range(1, 6):
+        for n in (1, 3, 5):
             assert f'--rank-{n}:' in css
             assert f'--rank-{n}-bg:' in css
+            assert f'.tower-badge.rank-{n} ' in css
+
+    def test_erp_is_the_eirp_less_the_dipole_gain(self, app_client):
+        js = self._setup_js()
+        assert 'var DIPOLE_GAIN_DBI = 2.15;' in js
+        assert 'formatPowerWatts(erpDbmFromEirp(t.eirp_dbm))' in js
+
+    def test_the_figures_are_called_estimates_before_they_are_defined(self, app_client):
+        panel = self._towers_panel(app_client)
+        disclaimer = panel.index('class="tower-disclaimer"')
+        notes = panel.index('class="tower-notes"')
+        assert panel.index('</table>') < disclaimer < notes
+        text = panel[disclaimer:notes]
+        for word in ['estimate', 'terrain', 'weather', 'noise']:
+            assert word in text, word
+        assert panel[notes:].index('<dt>EIRP</dt>') < panel[notes:].index('<dt>ERP</dt>')
+        assert '1.64' in panel[notes:]
+
+    def test_the_wizard_asks_for_every_tower_in_range(self, app_client):
+        """Without a limit the finder returns its own default slice, and "Show
+        every tower near you" was not every tower."""
+        js = self._setup_js()
+        call = js[js.index("postJSON('/towers/search', {"):js.index("renderResults(data.towers")]
+        assert 'limit: 200' in call
 
     def test_dead_suitability_tokens_are_gone(self):
         """They coloured a field that no longer exists. Left in place they

@@ -43,7 +43,7 @@
     /* Rank tier ramp. Replaces the old --suit-* set, which coloured a
        `distance_class` the tower finder no longer sends. Values are
        tower-finder's own light ramp, so a tower reads the same colour on both
-       surfaces; the tier itself is a quintile of rank, derived client-side. */
+       surfaces; the tier is the detect area in three bands (steps 1, 3 and 5). */
     --rank-1:      #10b981;  --rank-1-bg:  rgba(16, 185, 129, 0.12);
     --rank-2:      #84cc16;  --rank-2-bg:  rgba(132, 204, 22, 0.12);
     --rank-3:      #f59e0b;  --rank-3-bg:  rgba(245, 158, 11, 0.12);
@@ -740,11 +740,40 @@ h1, h2, h3, h4, h5, h6 {
     background: var(--surface-2);
     white-space: nowrap;
 }
+/* A sortable heading is one button filling the cell. It restates the th's
+   type, since a button inherits none of it. See
+   docs/features/setup-wizard.md#tower-presentation */
+.tower-table th[data-sort] { padding: 0; }
+.tower-table .tower-sort {
+    display: flex; align-items: center; gap: 4px;
+    width: 100%; padding: 8px 10px;
+    background: none; border: none; cursor: pointer;
+    color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; white-space: nowrap;
+}
+.tower-table .tower-sort:hover,
+.tower-table th[aria-sort] .tower-sort { color: var(--ink); }
+.tower-table .tower-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Reserved width, so a heading does not shift when it gains its arrow. */
+.tower-table .sort-arrow { display: inline-block; width: 0.9em; color: var(--accent); font-size: 9px; }
 .tower-table td { padding: 9px 10px; border-bottom: 1px solid var(--line-2); color: var(--ink); white-space: nowrap; }
 .tower-table tbody tr { cursor: pointer; transition: background .12s; }
 .tower-table tbody tr:hover   { background: var(--surface-2); }
 .tower-table tbody tr.selected { background: var(--row-pick-bg); box-shadow: inset 3px 0 0 var(--row-pick); }
+/* The chosen row says what it is: the tint alone read as a hover. In CSS, so
+   it follows the row through every re-sort. */
+.tower-table tbody tr.selected td.callsign::after {
+    content: "This node's tower";
+    margin-left: 8px; padding: 2px 7px; border-radius: 999px;
+    background: var(--ok); color: #fff; font-size: 10.5px; font-weight: 600; white-space: nowrap;
+}
 @media (max-width: 800px) { .tower-table .hide-mobile { display: none; } }
+
+/* Under the tower table: one line of caution, then one definition per row. */
+.tower-disclaimer { margin: 12px 0 0; font-size: 12px; font-style: italic; line-height: 1.5; color: var(--ink-2, var(--ink-3)); }
+.tower-notes { display: grid; gap: 6px; margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.tower-notes > div { display: grid; grid-template-columns: 44px 1fr; gap: 10px; }
+.tower-notes dt { color: var(--ink); font-weight: 600; }
+.tower-notes dd { margin: 0; }
 
 .selected-tower-card {
     background: var(--ok-soft);
@@ -753,6 +782,7 @@ h1, h2, h3, h4, h5, h6 {
     padding: 12px 14px;
     margin-top: 10px;
 }
+.selected-tower-card .tower-lead   { color: var(--ink-2); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .selected-tower-card .tower-name   { font-weight: 600; color: var(--ok); font-size: 14px; }
 .selected-tower-card .tower-detail { color: var(--ink-2); font-size: 12.5px; margin-top: 2px; }
 

@@ -24,21 +24,96 @@ function withCartoKey(url) {
 // isFinite('5') is true and a string would sail through every guard below.
 function isNum(v) { return typeof v === 'number' && isFinite(v); }
 
-// Quintile of rank within the returned list. Deliberately from rank, not
-// expected_area_km2, so a tier never contradicts the # beside it.
+// The tier is the detect area in three bands, on fixed thresholds. It was the
+// rank's quintile within the list, which called a fifth of any list "Best".
+// GOOD_AREA_KM2 and TESTING_AREA_KM2 must match tower-finder's rankTier.ts
+// and DEFAULT_KEEP_* in src/routes/towers.py.
 // See docs/features/setup-wizard.md#tower-presentation
+var GOOD_AREA_KM2 = 2000;
+var TESTING_AREA_KM2 = 500;
 var RANK_TIERS = [
-    { tier: 1, label: 'Best',   cls: 'rank-1', color: 'var(--rank-1)' },
-    { tier: 2, label: 'Upper',  cls: 'rank-2', color: 'var(--rank-2)' },
-    { tier: 3, label: 'Middle', cls: 'rank-3', color: 'var(--rank-3)' },
-    { tier: 4, label: 'Lower',  cls: 'rank-4', color: 'var(--rank-4)' },
-    { tier: 5, label: 'Worst',  cls: 'rank-5', color: 'var(--rank-5)' }
+    { tier: 1, label: 'Good',            cls: 'rank-1', color: 'var(--rank-1)' },
+    { tier: 2, label: 'Worth testing',   cls: 'rank-3', color: 'var(--rank-3)' },
+    { tier: 3, label: 'Unlikely usable', cls: 'rank-5', color: 'var(--rank-5)' }
 ];
+// No detect area (an older finder): no verdict, so no label.
+var UNRATED_TIER = { tier: 3, label: '', cls: 'rank-5', color: 'var(--rank-5)' };
 
-function rankTier(rank, total) {
-    if (!isNum(rank) || !isNum(total) || total < 1 || rank < 1) return RANK_TIERS[0];
-    var t = Math.min(5, Math.max(1, Math.floor(((rank - 1) / total) * 5) + 1));
-    return RANK_TIERS[t - 1];
+function rankTier(tower) {
+    var km2 = tower ? tower.expected_area_km2 : null;
+    if (!isNum(km2)) return UNRATED_TIER;
+    if (km2 >= GOOD_AREA_KM2) return RANK_TIERS[0];
+    if (km2 >= TESTING_AREA_KM2) return RANK_TIERS[1];
+    return RANK_TIERS[2];
+}
+
+// The towers kept to begin with: the best few rated Good, then Worth testing
+// if there are not enough, never an Unlikely usable one. Auto-Calibrate tries
+// the kept towers, so a weak one kept by default costs calibration time. A
+// finder that rates nothing keeps its first few, as before.
+// See docs/features/setup-wizard.md#cached-towers
+function defaultKeep(towers, max) {
+    var rated = towers.filter(function(t) { return isNum(t.expected_area_km2); });
+    if (!rated.length) return towers.slice(0, max);
+    var byRank = function(a, b) { return (Number(a.rank) || Infinity) - (Number(b.rank) || Infinity); };
+    var good = rated.filter(function(t) { return rankTier(t).tier === 1; }).sort(byRank);
+    var testing = rated.filter(function(t) { return rankTier(t).tier === 2; }).sort(byRank);
+    return good.concat(testing).slice(0, max);
+}
+
+// ERP for an EIRP: the same signal against a dipole, 2.15 dB less.
+var DIPOLE_GAIN_DBI = 2.15;
+function erpDbmFromEirp(eirpDbm) { return eirpDbm - DIPOLE_GAIN_DBI; }
+
+// A dBm power as the watts figure a licence quotes, to three significant
+// figures: 85.35 is "343 kW". Empty for anything that is not a number.
+function formatPowerWatts(dbm) {
+    if (!isNum(dbm)) return '';
+    var watts = Math.pow(10, (dbm - 30) / 10);
+    var scaled = watts, unit = 'W';
+    if (watts >= 1e6) { scaled = watts / 1e6; unit = 'MW'; }
+    else if (watts >= 1e3) { scaled = watts / 1e3; unit = 'kW'; }
+    return Number(scaled.toPrecision(3)) + ' ' + unit;
+}
+
+// What each column sorts on, and the direction a first click gives: names
+// and positions smallest first, magnitudes largest first. Rows with no value
+// go last both ways, and ties keep rank order.
+// See docs/features/setup-wizard.md#tower-presentation
+var TOWER_SORTS = {
+    rank:          { first: 'asc',  value: function(t) { return t.rank; } },
+    callsign:      { first: 'asc',  value: function(t) { return t.callsign; } },
+    frequency:     { first: 'asc',  value: function(t) { return t.frequency_mhz; } },
+    band:          { first: 'asc',  value: function(t) { return t.band; } },
+    area:          { first: 'desc', value: function(t) { return t.expected_area_km2; } },
+    eirp:          { first: 'desc', value: function(t) { return t.eirp_dbm; } },
+    // ERP is the EIRP less a constant, so it sorts as the EIRP does.
+    erp:           { first: 'desc', value: function(t) { return t.eirp_dbm; } },
+    rxPower:       { first: 'desc', value: function(t) { return t.received_power_dbm; } },
+    point:         { first: 'asc',  value: function(t) { return t.best_azimuth_deg; } },
+    location:      { first: 'asc',  value: function(t) { return (t.name || '') + (t.state ? ', ' + t.state : ''); } },
+    latitude:      { first: 'asc',  value: function(t) { return t.latitude; } },
+    longitude:     { first: 'asc',  value: function(t) { return t.longitude; } },
+    altitude:      { first: 'desc', value: function(t) { return t.altitude_m; } },
+    antennaHeight: { first: 'desc', value: function(t) { return t.antenna_height_m; } },
+    distance:      { first: 'asc',  value: function(t) { return t.distance_km; } },
+    bearing:       { first: 'asc',  value: function(t) { return t.bearing_deg; } }
+};
+
+function sortTowers(towers, key, direction) {
+    var value = (TOWER_SORTS[key] || TOWER_SORTS.rank).value;
+    var sign = direction === 'desc' ? -1 : 1;
+    var blank = function(v) { return v == null || v === '' || (typeof v === 'number' && !isFinite(v)); };
+    var rank = function(t) { return Number(t.rank) || Infinity; };
+    return towers.slice().sort(function(a, b) {
+        var va = value(a), vb = value(b);
+        var ba = blank(va), bb = blank(vb);
+        if (ba || bb) return ba && bb ? rank(a) - rank(b) : (ba ? 1 : -1);
+        var cmp = (typeof va === 'number' && typeof vb === 'number')
+            ? va - vb
+            : String(va).localeCompare(String(vb), 'en', { numeric: true, sensitivity: 'base' });
+        return cmp !== 0 ? sign * cmp : rank(a) - rank(b);
+    });
 }
 
 // 16-point compass for best_azimuth_deg, which the finder sends without a
@@ -1503,6 +1578,12 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
         var towerMarkers = [];
         var selectedTower = null;
         var listenersAdded = false;
+        // The list on screen and how it is sorted. The headings are wired
+        // once and call whichever entry's renderRows is current.
+        var listedTowers = [];
+        var towerSort = { key: 'rank', direction: 'asc' };
+        var sortHeadings = Array.prototype.slice.call(document.querySelectorAll('.tower-table th[data-sort]'));
+        var renderRowsNow = null;
         // The Keep column: which towers this node caches as presets. The page
         // is the list's only writer, and the list outlives a search: "Show
         // every tower" and back keep the owner's picks. null until the first
@@ -1620,6 +1701,9 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                 lat: params.lat,
                 lon: params.lon,
                 measurements: measurements,
+                // Every tower in range, not the finder's default slice: 200 is
+                // the most it returns. See docs/features/towers.md#tower-search
+                limit: 200,
                 // This page saves the Keep list itself (syncCache).
                 cache: false
             })
@@ -1647,7 +1731,6 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
         var MAX_KEEP_DEFAULT = window._maxCachedTowers || 5;
         var MAX_KEEP = window._maxKeptTowers || 10;
         var cacheStatus = document.getElementById('towerCacheStatus');
-        var pendingNote = '';
 
         function sayCache(text, danger) {
             if (!cacheStatus) return;
@@ -1716,19 +1799,19 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             }
         }
 
-        function syncCache(now) {
+        // list: what to save in place of keptTowers (an empty search saves its
+        // position without deciding the picks).
+        function syncCache(now, list) {
             clearTimeout(cacheSyncTimer);
             sayCache('Saving…');
             cacheSyncTimer = setTimeout(function() {
-                var sending = bestFirst(keptTowers);
-                var note = pendingNote;
-                pendingNote = '';
+                var sending = bestFirst(list || keptTowers);
                 postJSON('/towers/cache/set', {
                     lat: params.lat, lon: params.lon, towers: sending
                 })
                 .then(function() {
                     savedKept = sending;
-                    sayCache(note + keptSummary(sending));
+                    sayCache(keptSummary(sending));
                 })
                 .catch(function(err) {
                     // Never show a list the node did not take: back to the
@@ -1778,17 +1861,40 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                 } else {
                     scope.style.display = 'none';
                 }
+                // The finder returns 200 at most. A capped list must not pass
+                // for a complete one.
+                if (query && isNum(query.total) && query.total > towers.length) {
+                    scope.appendChild(document.createTextNode(
+                        ' Showing the top ' + towers.length + ' of ' + query.total + ' towers in range.'));
+                    scope.style.display = '';
+                }
             }
 
             // Only the first list of the run, with nothing saved for this
-            // position, starts from the finder's best few, and saves them at
+            // position, starts from the best few worth trying, and saves them at
             // once: the search no longer caches anything by itself.
-            var dflt = document.getElementById('towerCacheDefault');
-            if (dflt) dflt.textContent = Math.min(MAX_KEEP_DEFAULT, towers.length);
             sayCache('');
-            if (keptTowers === null) {
-                keptTowers = manualCarry.concat(towers.slice(0, MAX_KEEP_DEFAULT));
-                if (keptTowers.length) syncCache(true);
+            var dflt = document.getElementById('towerCacheDefault');
+            if (keptTowers === null && !towers.length) {
+                // An empty list decides no picks (the next list still starts
+                // from the defaults), but its position is saved all the same:
+                // the cache's lat/lon is the only record of where this search
+                // was made, and a reload searches from it.
+                // See docs/features/towers.md#choosing-what-to-cache
+                if (dflt) dflt.textContent = '';
+                syncCache(true, manualCarry);
+            } else if (keptTowers === null) {
+                var starters = defaultKeep(towers, MAX_KEEP_DEFAULT);
+                if (dflt) {
+                    dflt.textContent = starters.length === 1
+                        ? 'The best tower rated Good or Worth testing is kept to begin with; tick or untick to change the list.'
+                        : starters.length
+                        ? 'The best ' + starters.length + ' towers rated Good or Worth testing are kept to begin with; tick or untick to change the list.'
+                        : 'None of these towers is rated Good or Worth testing, so none is kept to begin with. Tick any you want to keep.';
+                }
+                keptTowers = manualCarry.concat(starters);
+                // Saved even when nothing is kept, for the same reason.
+                syncCache(true);
             } else if (savedKept) {
                 sayCache(keptSummary(savedKept));
             }
@@ -1836,7 +1942,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             }
 
             towers.forEach(function(t) {
-                var tier = rankTier(t.rank, towers.length);
+                var tier = rankTier(t);
                 var ll = [t.latitude, t.longitude];
                 points.push(ll);
                 var marker = L.marker(ll, {
@@ -1860,7 +1966,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                           + '</span><br>'
                         : '') +
                     '<span style="color:' + tier.color + ';font-weight:600;font-size:0.78rem;">#' +
-                    esc(t.rank) + ' \u00b7 ' + esc(tier.label) + '</span>' +
+                    esc(t.rank) + (tier.label ? ' \u00b7 ' + esc(tier.label) : '') + '</span>' +
                     ((t.shared_callsigns && t.shared_callsigns.length)
                         ? '<br><span class="popup-detail">Shares transmitter with '
                           + esc(t.shared_callsigns.join(', ')) + '</span>'
@@ -1876,10 +1982,21 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                 towerMap.setView(points[0], 10);
             }
 
-            // Table
+            // Table. A new list opens in the finder's own order.
+            listedTowers = towers;
+            towerSort = { key: 'rank', direction: 'asc' };
+            renderRows();
+        }
+
+        // The rows, in the current sort. The map does not depend on the
+        // order, so sorting redraws only this.
+        renderRowsNow = renderRows;
+        function renderRows() {
+            var towers = sortTowers(listedTowers, towerSort.key, towerSort.direction);
+            markSortedHeading();
             tableBody.innerHTML = '';
             towers.forEach(function(t) {
-                var tier = rankTier(t.rank, towers.length);
+                var tier = rankTier(t);
                 var tr = document.createElement('tr');
 
                 if (beyondHorizon(t.distance_km, t.horizon_km)) {
@@ -1899,35 +2016,45 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                       + esc(bearingCardinal(t.best_azimuth_deg)) + '</span>'
                     : '\u2014';
 
+                var erp = isNum(t.eirp_dbm) ? formatPowerWatts(erpDbmFromEirp(t.eirp_dbm)) : '';
+
                 tr.innerHTML =
                     '<td class="keep"><input type="checkbox" class="tower-keep" title="Keep this tower on the node as a preset"' +
                         (isKept(t) ? ' checked' : '') + '></td>' +
                     '<td class="rank"><span class="tower-badge rank-badge ' + tier.cls + '">' + esc(t.rank) + '</span></td>' +
-                    '<td class="mono">' + esc(formatAreaKm2(t.expected_area_km2) || '\u2014') + '</td>' +
-                    '<td>' + point + '</td>' +
+                    '<td class="tier">' + (tier.label ? '<span class="tower-badge ' + tier.cls + '">' + esc(tier.label) + '</span>' : '') + '</td>' +
                     '<td class="callsign">' + esc(t.callsign || '\u2014') + shared + '</td>' +
+                    '<td class="mono">' + esc(t.frequency_mhz) + matched + '</td>' +
+                    '<td><span class="tower-badge ' + (BAND_CLASS[t.band] || '') + '">' + esc(t.band) + '</span></td>' +
+                    '<td class="mono detect-area">' + esc(formatAreaKm2(t.expected_area_km2) || '\u2014') + '</td>' +
+                    '<td class="mono hide-mobile">' + esc(t.eirp_dbm) + ' dBm</td>' +
+                    '<td class="mono hide-mobile erp">' + esc(erp || '\u2014') + '</td>' +
+                    '<td class="mono hide-mobile">' + esc(t.received_power_dbm) + ' dBm</td>' +
+                    '<td>' + point + '</td>' +
                     '<td class="hide-mobile">' + esc((t.name || '') + (t.state ? ', ' + t.state : '')) + '</td>' +
                     '<td class="mono hide-mobile">' + esc(t.latitude) + '</td>' +
                     '<td class="mono hide-mobile">' + esc(t.longitude) + '</td>' +
                     '<td class="mono hide-mobile">' + (t.altitude_m != null ? esc(t.altitude_m) : '\u2014') + '</td>' +
                     '<td class="mono hide-mobile">' + (t.antenna_height_m != null ? esc(t.antenna_height_m) : '\u2014') + '</td>' +
-                    '<td class="mono">' + esc(t.frequency_mhz) + matched + '</td>' +
-                    '<td><span class="tower-badge ' + (BAND_CLASS[t.band] || '') + '">' + esc(t.band) + '</span></td>' +
-                    '<td class="mono hide-mobile">' + esc(t.eirp_dbm) + ' dBm</td>' +
                     '<td class="mono">' + esc(t.distance_km) + ' km</td>' +
-                    '<td class="hide-mobile">' + esc(t.bearing_deg) + '\u00b0 <span class="cardinal">' + esc(t.bearing_cardinal) + '</span></td>' +
-                    '<td class="mono hide-mobile">' + esc(t.received_power_dbm) + ' dBm</td>' +
-                    '<td><span class="tower-badge ' + tier.cls + '">' + esc(tier.label) + '</span></td>';
+                    '<td class="hide-mobile">' + esc(t.bearing_deg) + '\u00b0 <span class="cardinal">' + esc(t.bearing_cardinal) + '</span></td>';
 
                 tr._tower = t;
+                if (t === selectedTower) tr.classList.add('selected');
+                // A hovered tower comes to the front of its mast: with every
+                // tower listed, most sites carry several markers on one spot.
                 tr.addEventListener('mouseenter', function() {
                     towerMarkers.forEach(function(m) {
-                        if (m.tower === t) m.marker.setIcon(makeTowerIcon(m.tier.color, true));
+                        if (m.tower !== t) return;
+                        m.marker.setIcon(makeTowerIcon(m.tier.color, true));
+                        m.marker.setZIndexOffset(2000);
                     });
                 });
                 tr.addEventListener('mouseleave', function() {
                     towerMarkers.forEach(function(m) {
-                        if (m.tower === t) m.marker.setIcon(makeTowerIcon(m.tier.color, false));
+                        if (m.tower !== t) return;
+                        m.marker.setIcon(makeTowerIcon(m.tier.color, t === selectedTower));
+                        m.marker.setZIndexOffset(1000 - (isNum(t.rank) ? t.rank : 0));
                     });
                 });
 
@@ -1943,17 +2070,23 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                         sayCache('Keep at most ' + MAX_KEEP + ' towers.', true);
                         return;
                     }
-                    // The chosen tower is always kept.
-                    if (!keep.checked && t === selectedTower) {
-                        keep.checked = true;
-                        sayCache('The tower you chose is always kept.', true);
-                        return;
-                    }
+                    // The chosen tower ticks and unticks like any other.
                     keepTower(t, keep.checked);
                     syncCache();
                 });
 
                 tableBody.appendChild(tr);
+            });
+        }
+
+        // The heading that carries the sort gets the arrow and aria-sort.
+        function markSortedHeading() {
+            sortHeadings.forEach(function(th) {
+                var on = th.getAttribute('data-sort') === towerSort.key && !th.hasAttribute('data-sort-alias');
+                var arrow = th.querySelector('.sort-arrow');
+                if (arrow) arrow.textContent = on ? (towerSort.direction === 'asc' ? '\u25B2' : '\u25BC') : '';
+                if (on) th.setAttribute('aria-sort', towerSort.direction === 'asc' ? 'ascending' : 'descending');
+                else th.removeAttribute('aria-sort');
             });
         }
 
@@ -2065,25 +2198,23 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             guide.style.display = '';
         }
 
+        // The button names the tower it is about to configure, unless the
+        // name would push it off a phone's screen (the card above names it).
+        function useTowerLabel(t) {
+            var name = t.callsign && t.callsign.length <= 12 ? t.callsign : 'this tower';
+            return 'Use ' + name + ' & Continue';
+        }
+
         function selectTower(t) {
             selectedTower = t;
-            // Always kept: it is the one preset the node is about to run on.
-            if (!isKept(t)) {
-                if (pickedCount() >= MAX_KEEP) {
-                    // Make room by dropping the lowest-ranked pick, and say so.
-                    var picks = bestFirst(keptTowers).filter(function(k) { return !isManual(k); });
-                    var dropped = picks[picks.length - 1];
-                    keepTower(dropped, false);
-                    pendingNote = (dropped.callsign || dropped.name) + ' was dropped to make room. ';
-                }
-                keepTower(t, true);
-                refreshKeepBoxes();
-                syncCache();
-            }
+            // Choosing a tower does not touch the Keep column: which tower
+            // the node runs on and which towers it saves as presets are
+            // separate choices. See docs/features/setup-wizard.md#cached-towers
             selectedCard.style.display = '';
             selectedName.textContent = (t.callsign || 'Unknown') + ' \u2014 ' + t.frequency_mhz + ' MHz ' + t.band;
             selectedDetail.textContent = t.distance_km + ' km ' + t.bearing_cardinal + ' \u00b7 ' + (t.name || '') + (t.state ? ', ' + t.state : '');
             saveBtn.disabled = false;
+            saveBtn.textContent = useTowerLabel(t);
             renderAntennaGuide(t);
 
             // Highlight selected row, clear others
@@ -2100,6 +2231,20 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
 
         if (!listenersAdded) {
             listenersAdded = true;
+
+            // Click a heading to sort by it; click again to reverse.
+            sortHeadings.forEach(function(th) {
+                var button = th.querySelector('.tower-sort');
+                if (!button) return;
+                button.addEventListener('click', function() {
+                    var key = th.getAttribute('data-sort');
+                    if (!TOWER_SORTS[key]) return;
+                    towerSort = towerSort.key === key
+                        ? { key: key, direction: towerSort.direction === 'asc' ? 'desc' : 'asc' }
+                        : { key: key, direction: TOWER_SORTS[key].first };
+                    if (renderRowsNow) renderRowsNow();
+                });
+            });
 
             var statusEl = document.getElementById('towerSaveStatus');
 
@@ -2201,7 +2346,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                 .catch(function(err) {
                     statusEl.innerHTML = '<span class="text-danger">Failed to save: ' + err.message + '</span>';
                     saveBtn.disabled = false;
-                    saveBtn.textContent = 'Save & Continue';
+                    saveBtn.textContent = selectedTower ? useTowerLabel(selectedTower) : 'Save & Continue';
                     skipBtn.style.display = '';
                 });
             });

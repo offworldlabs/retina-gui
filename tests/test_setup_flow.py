@@ -708,11 +708,57 @@ class TestChoosingWhatToCache:
         """The page said "Could not save the list" but left the box ticked, so
         it showed a list the node did not hold. Found on a test node."""
         js = setup_js()
-        start = js.index('function syncCache(now)')
+        start = js.index('function syncCache(now, list)')
         body = js[start:js.index('}, now ? 0 : 600);', start)]
         assert 'savedKept = sending' in body
         assert 'keptTowers = savedKept.slice()' in body
         assert 'refreshKeepBoxes()' in body
+
+    @staticmethod
+    def _first_list(js):
+        start = js.index('var dflt = document.getElementById(\'towerCacheDefault\');')
+        return js[start:js.index('} else if (savedKept)', start)]
+
+    def test_the_first_list_saves_its_position_even_with_nothing_kept(self):
+        """A site where nothing reaches Worth testing ticks nothing. The save
+        was skipped, so the cache kept an older site's position (or none), and
+        a reload searched the old site or offered only Skip."""
+        body = self._first_list(setup_js())
+        defaults = body[body.index('} else if (keptTowers === null) {'):]
+        assert 'keptTowers = manualCarry.concat(starters);\n' in defaults
+        assert defaults.rstrip().endswith('syncCache(true);')
+
+    def test_an_empty_list_saves_its_position_but_decides_no_picks(self):
+        """Seen on a test node: a search with no towers left the cache at the
+        previous site, so a reload searched there and Save posted it. The
+        empty list must not fix the picks either, or the location-only list
+        offered next would start with nothing ticked."""
+        js = setup_js()
+        body = self._first_list(js)
+        empty = body[body.index('if (keptTowers === null && !towers.length) {'):
+                     body.index('} else if (keptTowers === null) {')]
+        assert 'syncCache(true, manualCarry);' in empty
+        assert 'keptTowers = ' not in empty
+        assert 'var sending = bestFirst(list || keptTowers);' in js
+
+    def test_the_kept_note_is_written_only_when_the_defaults_are_used(self):
+        """It said "The best 3 ... are kept" over a list saved earlier for this
+        position, with none of those three ticked, and "None of these towers"
+        under "No towers found"."""
+        js = setup_js()
+        body = self._first_list(js)
+        assert js.count("getElementById('towerCacheDefault')") == 1
+        assert "if (dflt) dflt.textContent = '';" in body
+        assert 'The best tower rated Good or Worth testing is kept' in body
+
+    def test_a_long_callsign_does_not_widen_the_save_button(self):
+        """At 32 characters (TX_NAME_MAX_LENGTH) "Use ..." ran off the left
+        edge of a 390 px screen."""
+        js = setup_js()
+        start = js.index('function useTowerLabel(t)')
+        body = js[start:js.index('function selectTower', start)]
+        assert 't.callsign.length <= 12' in body
+        assert js.count("'Use ' +") == 1
 
     def test_the_list_is_saved_best_first_with_hand_added_towers_last(self):
         """Auto-Calibrate tries the first cached towers as its alternates."""
