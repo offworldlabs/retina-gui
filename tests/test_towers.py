@@ -208,11 +208,16 @@ class TestTowerSearch:
         assert kept == ['T2', 'T1', 'T4']
 
     @patch('routes.towers.http_requests.get')
-    def test_search_with_nothing_worth_keeping_leaves_the_saved_list_alone(self, mock_get, app_client):
+    def test_search_with_nothing_worth_keeping_still_moves_the_saved_position(self, mock_get, app_client):
+        """The cache's lat/lon is where /set-up resumes the search after a
+        reload. Leaving an older site's file in place sent the reloaded search,
+        and the tower save after it, to the old site."""
         import app as app_module
         app_module.device_state.save_towers_cache(1.0, 2.0, [{"callsign": "KTST-TV", "latitude": 1, "longitude": 2}])
         kept = self._search_with(mock_get, app_client, [10, 499, 0])
-        assert kept == ['KTST-TV']
+        assert kept == []
+        cached = app_module.device_state.get_towers_cache()
+        assert (cached['lat'], cached['lon']) == (-33.8688, 151.2093)
 
     @patch('routes.towers.http_requests.get')
     def test_search_with_one_unrated_tower_among_rated_ones_does_not_keep_it(self, mock_get, app_client):

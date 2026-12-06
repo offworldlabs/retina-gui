@@ -145,10 +145,10 @@ def search():
         # saves it through /towers/cache/set; caching here would replace the
         # owner's picks on every search. Defaults on for any older page.
         # See docs/features/towers.md#choosing-what-to-cache
-        # Nothing worth keeping leaves the saved list alone, as a search
-        # that finds no towers always has.
-        keep = _default_cached(towers)
-        if keep and body.get("cache", True) is not False:
+        # A list with nothing worth keeping still saves, empty: the cache's
+        # lat/lon is where /set-up resumes the search after a reload.
+        if towers and body.get("cache", True) is not False:
+            keep = _default_cached(towers)
             try:
                 device_state.save_towers_cache(body["lat"], body["lon"], keep)
             except Exception as e:

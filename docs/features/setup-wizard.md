@@ -131,7 +131,9 @@ coordinates before `initSetupWizard` runs. RF measurements are not cached, so th
 search is location-only, the same fallback used when the spectrum analyser is unavailable. The
 altitude is rehydrated as 0. The location step reads the same cached position into its empty
 boxes on a reload (and refreshes the altitude from it), so an owner who reloads there finds the
-map and pin where they left them rather than blank boxes.
+map and pin where they left them rather than blank boxes. This is why the tower step saves
+the position of its first list even when it keeps or finds no towers (see
+[Cached towers](#cached-towers)).
 
 ### Prefilled answers
 
@@ -611,7 +613,15 @@ are kept, how many the owner added on the Configuration page, or why a tick was 
   (`defaultKeep`; the tiers are under [Tower presentation](#tower-presentation)). It used to be
   the first five by rank whatever their rating, and Auto-Calibrate tries the kept towers, so a
   tower nothing would be detected on cost it a pass. If no tower is rated Good or Worth testing,
-  none starts ticked and the note says so; the owner can still tick any of them. A finder
+  none starts ticked and the note says so; the owner can still tick any of them. The page saves
+  that empty list all the same, because the cache's position is where a reload resumes the
+  search (see [Rehydrating the tower search](#rehydrating-the-tower-search)). A search that finds
+  no towers saves its position too, with only the hand-added towers, but decides no picks: the
+  next list, such as "Show every tower near you" after a sweep search that matched nothing,
+  still starts from these defaults. Before, an empty result left the previous site's position in
+  place, so a reload searched there and Save posted it (seen on a test node). The note is written
+  only when these defaults are used, not over a list saved earlier for this position or under
+  "No towers found". A finder
   that sends no detect area gets the old rule, its first few. The route applies the same rule to
   a search that caches by itself (see [towers.md](towers.md#which-towers-are-kept-by-default)).
 - **Picks outlive a search.** "Show every tower near you" and going back keep the owner's picks.
@@ -624,7 +634,11 @@ are kept, how many the owner added on the Configuration page, or why a tick was 
   will run on and leaves the ticks alone; the chosen tower ticks and unticks like any other. It
   used to be ticked on choosing, dropping the lowest-ranked pick at the ceiling, and unticking
   it was refused, which read as a stuck tick. Nothing depends on the chosen tower being cached:
-  Auto-Calibrate takes the configured tower from the node's settings, not from this list.
+  Auto-Calibrate takes the configured tower from the node's settings, not from this list. The
+  tower the node runs on can therefore be missing from the Configuration page's presets, and
+  after trying another preset the way back to it is Add tower. The Save button names the chosen
+  tower ("Use KTST-TV & Continue"), or says "this tower" for a callsign over 12 characters,
+  which would push the button off a phone's screen.
 - **At most `MAX_CACHED_TOWERS_BY_HAND`** finder towers may be ticked, so the preset picker stays
   short. The page reads the number from the template, so it cannot drift from the route's.
 - **A failed save puts the ticks back** to the last list the node accepted and says so, so the

@@ -78,9 +78,17 @@ location-only search. See
 
 It was the first five by rank. The service spreads its rank across sites, so a tower it ranks
 near the top can still have almost no detect area, and Auto-Calibrate tries the cached towers
-as its alternates: each weak one cost it a pass. If no tower reaches 500 km², the search leaves
-the saved list alone, as a search that finds no towers always has. A service that sends no
-detect area for any tower keeps its first five, as before.
+as its alternates: each weak one cost it a pass. If no tower reaches 500 km², the search still
+saves, with an empty list, so that the cache's `lat` and `lon` move to the new search: `/set-up`
+resumes a reloaded search from them (see
+[setup-wizard.md](setup-wizard.md#rehydrating-the-tower-search)). Leaving the old file in place
+sent a reloaded search, and the tower save after it, to the previous site. With an empty list a
+full Auto-Calibrate falls back to its live geography lookup, which has no tier filter, so at a
+site where every tower is weak it tries weak ones; there is nothing better to try. A search
+that finds no towers at all saves nothing here, a rule kept from before the wizard owned the
+list. The wizard does save its position, with the hand-added towers only (see
+[setup-wizard.md](setup-wizard.md#cached-towers)). A service that sends no detect area for any
+tower keeps its first five, as before.
 
 The two thresholds are the wizard's tier boundaries (`GOOD_AREA_KM2`, `TESTING_AREA_KM2` in
 `setup.js`) and tower-finder's own (`frontend/src/utils/rankTier.ts`). A test pins the page's
@@ -117,7 +125,8 @@ and anything unexpected is 500.
 `towers-cache.json` holds `lat`, `lon`, `cached_at` and a `towers` list. It has no expiry:
 tower frequencies and positions essentially never change. Re-running the wizard's tower step at
 the same position starts from the saved list; at a new position it replaces the finder's towers
-with the new search's best few and keeps the hand-added ones (see
+with the new search's best few (none, if nothing is rated Worth testing or better or nothing
+was found) and keeps the hand-added ones (see
 [Choosing what to cache](#choosing-what-to-cache)).
 
 Its consumers:

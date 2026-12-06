@@ -116,7 +116,7 @@ The call in `app.py` is wrapped in a broad `try`, because it is the only thing t
 
 ## Tower cache
 
-`towers-cache.json` holds the wizard's tower-finder search. Auto-Calibrate reuses it as its alternate-tower list: the wizard's search is informed by RF measurement (a better ranking than a plain geography lookup), and reusing it avoids a second live tower-finder call at calibration time. It never expires, because broadcast tower frequencies and locations essentially never change, and re-running the wizard's tower step overwrites it with a fresh search.
+`towers-cache.json` holds the wizard's tower-finder search. Auto-Calibrate reuses it as its alternate-tower list: the wizard's search is informed by RF measurement (a better ranking than a plain geography lookup), and reusing it avoids a second live tower-finder call at calibration time. It never expires, because broadcast tower frequencies and locations essentially never change, and re-running the wizard's tower step overwrites it with a fresh search, even one that keeps or finds no towers, because its coordinates are where a reloaded wizard resumes the search.
 
 The configuration page can add a manually entered tower (`add_tower_to_cache`, which creates the cache with null coordinates if the wizard's location step was never run) or remove one by index (`remove_tower_from_cache`). The wizard also reads the cache on reload to recover the coordinates of the last search.
 

@@ -1780,11 +1780,13 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             }
         }
 
-        function syncCache(now) {
+        // list: what to save in place of keptTowers (an empty search saves its
+        // position without deciding the picks).
+        function syncCache(now, list) {
             clearTimeout(cacheSyncTimer);
             sayCache('Saving…');
             cacheSyncTimer = setTimeout(function() {
-                var sending = bestFirst(keptTowers);
+                var sending = bestFirst(list || keptTowers);
                 postJSON('/towers/cache/set', {
                     lat: params.lat, lon: params.lon, towers: sending
                 })
@@ -1852,17 +1854,28 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             // Only the first list of the run, with nothing saved for this
             // position, starts from the best few worth trying, and saves them at
             // once: the search no longer caches anything by itself.
-            var starters = defaultKeep(towers, MAX_KEEP_DEFAULT);
-            var dflt = document.getElementById('towerCacheDefault');
-            if (dflt) {
-                dflt.textContent = starters.length
-                    ? 'The best ' + starters.length + ' rated Good or Worth testing are kept to begin with; tick or untick to change the list.'
-                    : 'None of these towers is rated Good or Worth testing, so none is kept to begin with. Tick any you want to keep.';
-            }
             sayCache('');
-            if (keptTowers === null) {
+            var dflt = document.getElementById('towerCacheDefault');
+            if (keptTowers === null && !towers.length) {
+                // An empty list decides no picks (the next list still starts
+                // from the defaults), but its position is saved all the same:
+                // the cache's lat/lon is the only record of where this search
+                // was made, and a reload searches from it.
+                // See docs/features/towers.md#choosing-what-to-cache
+                if (dflt) dflt.textContent = '';
+                syncCache(true, manualCarry);
+            } else if (keptTowers === null) {
+                var starters = defaultKeep(towers, MAX_KEEP_DEFAULT);
+                if (dflt) {
+                    dflt.textContent = starters.length === 1
+                        ? 'The best tower rated Good or Worth testing is kept to begin with; tick or untick to change the list.'
+                        : starters.length
+                        ? 'The best ' + starters.length + ' towers rated Good or Worth testing are kept to begin with; tick or untick to change the list.'
+                        : 'None of these towers is rated Good or Worth testing, so none is kept to begin with. Tick any you want to keep.';
+                }
                 keptTowers = manualCarry.concat(starters);
-                if (keptTowers.length) syncCache(true);
+                // Saved even when nothing is kept, for the same reason.
+                syncCache(true);
             } else if (savedKept) {
                 sayCache(keptSummary(savedKept));
             }
@@ -2166,6 +2179,13 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             guide.style.display = '';
         }
 
+        // The button names the tower it is about to configure, unless the
+        // name would push it off a phone's screen (the card above names it).
+        function useTowerLabel(t) {
+            var name = t.callsign && t.callsign.length <= 12 ? t.callsign : 'this tower';
+            return 'Use ' + name + ' & Continue';
+        }
+
         function selectTower(t) {
             selectedTower = t;
             // Choosing a tower does not touch the Keep column: which tower
@@ -2175,8 +2195,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
             selectedName.textContent = (t.callsign || 'Unknown') + ' \u2014 ' + t.frequency_mhz + ' MHz ' + t.band;
             selectedDetail.textContent = t.distance_km + ' km ' + t.bearing_cardinal + ' \u00b7 ' + (t.name || '') + (t.state ? ', ' + t.state : '');
             saveBtn.disabled = false;
-            // The button names the tower it is about to configure.
-            saveBtn.textContent = 'Use ' + (t.callsign || 'this tower') + ' & Continue';
+            saveBtn.textContent = useTowerLabel(t);
             renderAntennaGuide(t);
 
             // Highlight selected row, clear others
@@ -2308,9 +2327,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                 .catch(function(err) {
                     statusEl.innerHTML = '<span class="text-danger">Failed to save: ' + err.message + '</span>';
                     saveBtn.disabled = false;
-                    saveBtn.textContent = selectedTower
-                        ? 'Use ' + (selectedTower.callsign || 'this tower') + ' & Continue'
-                        : 'Save & Continue';
+                    saveBtn.textContent = selectedTower ? useTowerLabel(selectedTower) : 'Save & Continue';
                     skipBtn.style.display = '';
                 });
             });
