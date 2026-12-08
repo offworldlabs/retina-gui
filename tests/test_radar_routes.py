@@ -134,6 +134,25 @@ def test_the_colour_scale_does_not_follow_the_data():
     assert 'maxPower' not in script
 
 
+def test_detections_are_drawn_solid_over_a_larger_adsb_dot():
+    """A detection on its aircraft was hidden under the orange dot. It must be
+    drawn last and opaque, over a larger ADS-B dot, and every update must
+    address the traces in the order they were built, or detections take the
+    ADS-B data. See docs/features/radar.md#markers"""
+    path = os.path.join(os.path.dirname(__file__), '..', 'static', 'radar-map.js')
+    with open(path) as f:
+        script = f.read()
+    assert "var ADSB_MARKER = { size: 22, opacity: 0.9, color: '#D55E00'" in script
+    assert "var DETECTION_MARKER = { size: 16, opacity: 1, color: '#FFFFFF'" in script
+    assert 'var data_trace = [trace1, traceAdsb, traceDetection];' in script
+    assert ("x: [data.delay.map(U.distOf), (adsb.delay || []).map(U.distOf), "
+            "(detection.delay || []).map(U.distOf)]") in script
+    assert 'y: [data.doppler, adsb.doppler, detection.doppler]' in script
+    assert 'text: [[], adsb.flight, []]' in script
+    # Flight names from the first frame, not only once the plot updates.
+    assert 'text: adsb.flight,' in script
+
+
 @pytest.mark.parametrize('mode', ['spectrum', 'sdrconnect'])
 @pytest.mark.parametrize('url', ['/radar', '/radar?view=maxhold'])
 def test_a_page_goes_home_when_blah2_is_not_running(app_client, temp_dir, url, mode):

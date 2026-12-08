@@ -136,6 +136,37 @@ With a fixed scale a colour means the same SNR in every frame, in both views and
 Cells above 20 dB draw at the top colour. The values are blah2's, which are half true dB (its map
 uses `10·log10` of an amplitude); the colour bar is labelled as blah2 labels them.
 
+## Markers
+
+Two kinds of marker are drawn over the map, set in `ADSB_MARKER` and `DETECTION_MARKER`:
+
+| Marker | Shape | Drawn |
+| --- | --- | --- |
+| ADS-B aircraft | Orange (`#D55E00`) circle, 22 px, opacity 0.9, black edge | First, under the detections |
+| Detection | White circle, 16 px, fully opaque, black edge | Last, on top |
+
+When the radar sees an aircraft, its detection and its ADS-B dot land almost on the same spot.
+blah2's page drew two 16 px circles there with the ADS-B dot on top, so the agreement the owner
+most wants to see hid the detection under the orange. Now the detection sits on top, solid, inside
+an orange rim about 3 px wide. A detection half off its aircraft stays whole, and an aircraft the
+radar has not detected is a plain orange dot.
+
+The order is the order of the traces: heatmap, ADS-B, detections. `Plotly.update` addresses the
+traces by position, so the update arrays in `drawMap` must follow the same order, or detections
+would take the ADS-B data and the flight names would land on the detections.
+
+Hovering a marker shows the nearest point. Where the two overlap, the white centre is the
+detection and shows only its range and Doppler; the flight's name is on the orange rim. Before
+this change the ADS-B dot was on top and a match showed its flight.
+
+Alternatives were drawn and compared on a design canvas before choosing this, among them
+transparency (white under orange turns peach), an orange ring, crosshairs and other open shapes,
+and styling detections that blah2_api matched to an aircraft. A filled dot was kept for ADS-B
+because it reads the same as before; its cost is that a lone ADS-B dot, now 22 px, hides slightly
+more of the map under it.
+
+The key in the page's footer draws the two at the same 22:16 ratio, 15 and 11 px.
+
 ## The status line
 
 The status line says whether the picture is current, so a stopped radar or an expired session
@@ -183,7 +214,7 @@ with the same detections and ADS-B dots; only the heatmap's source changes.
 This page replaces the Passive Radar and Max-Hold cards' links to blah2's own web UI on port
 49152, and the two cards are now one. `static/radar-map.js` is a port of blah2-arm's `web/html/js/plot_map.js`, and it was kept
 close to the original on purpose, so that moving the display changed where it lives and not what
-it shows. The markers and the polling are still the same. A change to one should be judged as a
+it shows. The polling is still the same. A change to it, or to the markers, should be judged as a
 change to the display, not as tidying.
 
 What differs from the original:
@@ -201,6 +232,10 @@ What differs from the original:
 - Doppler and Delay toggles narrow the plot, as on the Tracker. See
   [Doppler and delay views](#doppler-and-delay-views).
 - The colour scale is fixed at 0-20 dB. See [Colour scale](#colour-scale).
+- Detections are drawn solid on top of a larger ADS-B dot, so a match no longer hides the
+  detection. See [Markers](#markers).
+- The ADS-B dots carry their flight names from the first frame. blah2's page set them only when
+  a frame updated the plot, so until the second frame a hover showed no name.
 
 blah2's original pages are still served on port 49152, and the Controller card still reaches them.
 

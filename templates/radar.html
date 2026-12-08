@@ -16,7 +16,7 @@
              font-size: 10.5px; color: var(--ink-2); white-space: nowrap; }
 .radar-key i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid #000; }
 .radar-key .det { background: #ffffff; }
-.radar-key .adsb { background: #D55E00; }
+.radar-key .adsb { background: #D55E00; width: 15px; height: 15px; }  /* 22:16, as ADSB_MARKER to DETECTION_MARKER */
 /* Not .scope-lab: that is uppercase, and unit symbols (Hz, km) must keep their case. */
 .radar-readout { font-family: var(--font-mono, monospace); font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
 
@@ -90,7 +90,7 @@ div.plotly-notifier { visibility: hidden; }
     </div>
     <div class="scope-foot">
       <span class="radar-key"><i class="det"></i>Detection</span>
-      <span class="radar-key" title="Where an aircraft is expected, from its ADS-B position. Hover one for its flight."><i class="adsb"></i>ADS-B aircraft</span>
+      <span class="radar-key" title="Where an aircraft is expected, from its ADS-B position. A detection that agrees is drawn on top of it. Hover one for its flight."><i class="adsb"></i>ADS-B aircraft</span>
       <span class="scope-spacer"></span>
       <span class="radar-readout" id="radarExtent"></span>
     </div>
