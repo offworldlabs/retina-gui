@@ -195,6 +195,12 @@
     var detection = [];
     var adsb = {};
 
+    // A detection is drawn solid on top of a larger ADS-B dot, so where the
+    // radar agrees with ADS-B the detection stays visible inside an orange rim.
+    // See docs/features/radar.md#markers
+    var ADSB_MARKER = { size: 22, opacity: 0.9, color: '#D55E00', line: { color: '#000000', width: 1.5 } };
+    var DETECTION_MARKER = { size: 16, opacity: 1, color: '#FFFFFF', line: { color: '#000000', width: 1.5 } };
+
     var colorbar = { title: { text: 'SNR (dB)', side: 'right' } };
 
     // Empty axes at the chosen views until the first map arrives. The one
@@ -322,47 +328,33 @@
                 zmax: SNR_RANGE[1],
                 type: 'heatmap'
             };
-            var trace2 = {
+            // ADS-B goes under the detections: see ADSB_MARKER.
+            var traceAdsb = {
+                x: (adsb.delay || []).map(U.distOf),
+                y: adsb.doppler,
+                text: adsb.flight,
+                mode: 'markers',
+                type: 'scatter',
+                marker: ADSB_MARKER
+            };
+            var traceDetection = {
                 x: (detection.delay || []).map(U.distOf),
                 y: detection.doppler,
                 mode: 'markers',
                 type: 'scatter',
-                marker: {
-                    size: 16,
-                    opacity: 0.9,
-                    color: '#FFFFFF',
-                    line: {
-                        color: '#000000',
-                        width: 1.5
-                    }
-                }
-            };
-            var trace3 = {
-                x: (adsb.delay || []).map(U.distOf),
-                y: adsb.doppler,
-                mode: 'markers',
-                type: 'scatter',
-                marker: {
-                    size: 16,
-                    opacity: 0.9,
-                    color: '#D55E00',
-                    line: {
-                        color: '#000000',
-                        width: 1.5
-                    }
-                }
+                marker: DETECTION_MARKER
             };
 
-            var data_trace = [trace1, trace2, trace3];
+            var data_trace = [trace1, traceAdsb, traceDetection];
             Plotly.newPlot('data', data_trace, layout, config).then(bindPlot);
         }
-        // case update plot
+        // case update plot. Each array is indexed by trace, in data_trace's order.
         else {
             var trace_update = {
-                x: [data.delay.map(U.distOf), (detection.delay || []).map(U.distOf), (adsb.delay || []).map(U.distOf)],
-                y: [data.doppler, detection.doppler, adsb.doppler],
+                x: [data.delay.map(U.distOf), (adsb.delay || []).map(U.distOf), (detection.delay || []).map(U.distOf)],
+                y: [data.doppler, adsb.doppler, detection.doppler],
                 z: [data.data, [], []],
-                text: [[], [], adsb.flight]
+                text: [[], adsb.flight, []]
             };
             Plotly.update('data', trace_update);
         }
