@@ -17,6 +17,7 @@ from flask import (
     url_for,
 )
 
+from node_platform import host_only
 from remote_access import generate_password
 
 bp = Blueprint('remote_access', __name__)
@@ -77,6 +78,7 @@ def logout():
 
 
 @bp.route("/remote-access/password", methods=["POST"])
+@host_only("Remote access")
 def set_password():
     """Set or replace the password. Refused on the owner pathway by the gate."""
     from app import remote_access
@@ -88,6 +90,7 @@ def set_password():
 
 
 @bp.route("/remote-access/generate", methods=["POST"])
+@host_only("Remote access")
 def generate():
     """Mint a strong password, store it, and return it."""
     from app import remote_access
@@ -100,6 +103,7 @@ def generate():
 
 
 @bp.route("/remote-access/shell", methods=["POST"])
+@host_only("Remote access")
 def set_shell():
     """Record and apply the remote shell agreement.
 
@@ -123,6 +127,7 @@ def set_shell():
 
 
 @bp.route("/remote-access/toggle", methods=["POST"])
+@host_only("Remote access")
 def toggle():
     """Turn remote access on or off.
 

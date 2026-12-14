@@ -15,6 +15,7 @@ session. Every POST an owner made from their own network was refused with 400.
 import importlib
 import json
 import os
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -23,6 +24,7 @@ DOMAIN = "retnode.com"
 LAN_URL = "http://owl.local"
 OWNER_URL = f"http://{NODE_ID}.{DOMAIN}"
 PORT_FORWARD_URL = "http://localhost:8080"
+DESKTOP_URL = "http://127.0.0.1:8079"
 
 
 @pytest.fixture
@@ -156,3 +158,40 @@ def test_the_session_survives_across_requests_on_the_lan(client):
     # Either the cookie was kept (nothing re-set) or it was re-set unsecured,
     # but it must never be re-set with Secure on a plain HTTP pathway.
     assert "Secure" not in header
+
+
+def test_a_desktop_node_keeps_its_session_over_plain_http_on_port_8079(client, monkeypatch):
+    """A desktop node serves plain HTTP on loopback, with SESSION_COOKIE_SECURE set
+    empty by its compose file. It has no owner login (remote access is hidden), so
+    what must hold is the session that carries the CSRF token."""
+    monkeypatch.setenv("RETINA_PLATFORM", "desktop")
+    os.environ["SESSION_COOKIE_SECURE"] = ""  # the fixture puts it back
+    import app as app_module
+    with patch("subprocess.run", return_value=MagicMock(returncode=1, stdout="", stderr="")):
+        importlib.reload(app_module)
+        desktop = app_module.app.test_client()
+
+        page = desktop.get("/config", base_url=DESKTOP_URL)
+        assert (page.status_code, "session=" in _set_cookie(page), "Secure" in _set_cookie(page)) == (200, True, False)
+        token = page.get_data(as_text=True).split('name="csrf-token" content="', 1)[1].split('"', 1)[0]
+        # Passes only if the session the token was minted in came back on both later requests.
+        assert desktop.get("/", base_url=DESKTOP_URL).status_code == 200
+        r = desktop.post("/calibrate/cancel", headers={"X-CSRFToken": token}, base_url=DESKTOP_URL)
+    assert r.status_code == 200, f"desktop POST refused with {r.status_code}"
+
+
+def test_a_desktop_node_answers_only_on_this_computer(client, monkeypatch):
+    """It holds the Docker socket and the LAN pathway needs no login, so by default it binds
+    loopback and refuses any other Host, which is what a DNS-rebinding page would send."""
+    import app as app_module
+    monkeypatch.delenv("BIND_HOST", raising=False)
+    assert app_module.bind_host() == "::"
+    monkeypatch.setenv("RETINA_PLATFORM", "desktop")
+    assert app_module.bind_host() == "127.0.0.1"
+
+    refused = client.get("/", base_url="http://rebind.example.com:8079")
+    assert (refused.status_code, refused.get_data(as_text=True)) == (403, "This node only answers on this computer.")
+    assert client.get("/", base_url=DESKTOP_URL).status_code == 200
+    # An owner who opens it to the LAN on purpose gets the LAN pathway back.
+    monkeypatch.setenv("BIND_HOST", "::")
+    assert client.get("/", base_url="http://rebind.example.com:8079").status_code == 200

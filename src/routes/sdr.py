@@ -4,6 +4,9 @@ import time
 
 from flask import Blueprint, jsonify, request
 
+import compose
+from node_platform import host_only, is_desktop
+
 bp = Blueprint('mode', __name__)
 
 # When the last POST /api/mode {spectrum} arrived (time.monotonic()). The leave
@@ -61,7 +64,10 @@ def restart_sdrplay_service(on_phase=None):
     Never raises: callers treat the restart as best-effort, and a node
     without sdrplay.service (dev machines) must stay a no-op.
     Returns None normally, or a short description of what it had to do.
+    A desktop node restarts the sdrplay-api container instead.
     """
+    if is_desktop():
+        return _restart_sdrplay_container(on_phase)
     if on_phase is not None:
         on_phase('restarting_sdr', None)
     try:
@@ -97,6 +103,46 @@ def restart_sdrplay_service(on_phase=None):
     return f'{detail}; forced a reset of sdrplay_apiService'
 
 
+def _restart_sdrplay_container(on_phase):
+    """Desktop: restart the sdrplay-api container, recreating it if that fails.
+
+    Same contract as restart_sdrplay_service (callers hold the restart lock,
+    never raises), except that no docker CLI is a failure, not a dev no-op.
+    See docs/features/desktop-mode.md#sdr-api-restart.
+    """
+    from app import RETINA_NODE_PATH
+
+    if on_phase is not None:
+        on_phase('restarting_sdr', None)
+    try:
+        result = compose.run(['restart', compose.SDRPLAY_SERVICE], cwd=RETINA_NODE_PATH,
+                             capture_output=True, text=True, timeout=60)
+        if result.returncode == 0:
+            return None
+        detail = f'restart failed ({_output(result)})'
+    except subprocess.TimeoutExpired:
+        detail = 'restart failed (timed out)'
+    except OSError as e:
+        return f'restart failed ({type(e).__name__}: {e})'
+
+    if on_phase is not None:
+        on_phase('resetting_sdr', None)
+    try:
+        # The container form of the Pi's forced reset; compose.run adds --no-deps.
+        result = compose.run(['up', '-d', '--force-recreate', compose.SDRPLAY_SERVICE],
+                             cwd=RETINA_NODE_PATH, capture_output=True, text=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return f'{detail}; forced reset also failed: {type(e).__name__}'
+    if result.returncode != 0:
+        return f'{detail}; forced reset also failed: {_output(result)}'
+    return f'{detail}; forced a recreate of the sdrplay-api container'
+
+
+def _output(result):
+    """What a failed compose call said, or its exit code if it said nothing."""
+    return (result.stderr or result.stdout or '').strip() or f'exit {result.returncode}'
+
+
 def _stop_blah2(retina_node_path):
     """Stop blah2 so nothing holds the RSPduo. Best effort; never raises.
 
@@ -105,10 +151,32 @@ def _stop_blah2(retina_node_path):
     unavailable. See docs/features/sdr-mode.md#stop-blah2-first.
     """
     try:
-        subprocess.run(['docker', 'compose', '-p', 'retina-node', 'stop', 'blah2'],
-                       cwd=retina_node_path, capture_output=True, timeout=60)
+        compose.run(['stop', 'blah2'],
+                    cwd=retina_node_path, capture_output=True, timeout=60)
     except Exception:
         pass
+
+
+def _stop_sdrconnect():
+    """Stop the host's SDRconnect. A desktop node has none, nor systemctl to ask.
+
+    See docs/features/desktop-mode.md#hidden-features.
+    """
+    if is_desktop():
+        return
+    subprocess.run(['systemctl', 'stop', 'sdrconnect.service'],
+                   capture_output=True, timeout=30)
+
+
+def _radar_up_args():
+    """The `up` that recreates the radar; a desktop node names config-merger first.
+
+    compose.run adds --no-deps there, so the merge the radar depends on runs only
+    when named. See docs/features/desktop-mode.md#compose-calls.
+    """
+    merger = ['config-merger'] if is_desktop() else []
+    return ['up', '-d', '--force-recreate', *merger,
+            'blah2', 'blah2_api', 'blah2_web', 'blah2_host', 'retina-tracker']
 
 
 def _settle(seconds, on_phase):
@@ -162,8 +230,8 @@ def run_config_merger_and_restart(retina_node_path: str, on_phase=None,
 def _run_config_merger_and_restart_locked(retina_node_path, on_phase):
     """The body of run_config_merger_and_restart, with the lock held."""
     on_phase('merging', None)
-    result = subprocess.run(
-        ['docker', 'compose', '-p', 'retina-node', 'run', '--rm', 'config-merger'],
+    result = compose.run(
+        ['run', '--rm', 'config-merger'],
         cwd=retina_node_path,
         capture_output=True, text=True, timeout=60
     )
@@ -177,10 +245,10 @@ def _run_config_merger_and_restart_locked(retina_node_path, on_phase):
     # Non-fatal — retina-spectrum may already be stopped.
     on_phase('stopping_spectrum', None)
     try:
-        subprocess.run(['docker', 'compose', '-p', 'retina-node', 'stop', 'retina-spectrum'],
-                       cwd=retina_node_path, capture_output=True, timeout=60)
-        subprocess.run(['docker', 'compose', '-p', 'retina-node', 'rm', '-sf', 'retina-spectrum'],
-                       cwd=retina_node_path, capture_output=True, timeout=30)
+        compose.run(['stop', 'retina-spectrum'],
+                    cwd=retina_node_path, capture_output=True, timeout=60)
+        compose.run(['rm', '-sf', 'retina-spectrum'],
+                    cwd=retina_node_path, capture_output=True, timeout=30)
     except Exception:
         pass
 
@@ -196,8 +264,8 @@ def _run_config_merger_and_restart_locked(retina_node_path, on_phase):
 
     on_phase('recreating', None)
     try:
-        result = subprocess.run(
-            ['docker', 'compose', '-p', 'retina-node', 'up', '-d', '--force-recreate'],
+        result = compose.run(
+            ['up', '-d', '--force-recreate'],
             cwd=retina_node_path,
             capture_output=True, text=True, timeout=RECREATE_TIMEOUT_SECONDS
         )
@@ -254,6 +322,9 @@ def set_mode():
 
     data = request.get_json(silent=True) or {}
     mode = data.get('mode')
+    # Before anything is written or locked. See docs/features/desktop-mode.md#hidden-features.
+    if mode == 'sdrconnect' and is_desktop():
+        return jsonify({'error': 'SDRconnect is not available on a desktop node'}), 409
     if mode not in ('radar', 'spectrum', 'sdrconnect'):
         return jsonify({'success': False, 'error': 'Invalid mode'}), 400
     if mode == 'spectrum':
@@ -310,12 +381,10 @@ def _set_mode_locked(mode, current_mode, retina_node_path):
         _write_mode(mode)
 
         if current_mode == 'sdrconnect':
-            subprocess.run(['systemctl', 'stop', 'sdrconnect.service'],
-                           capture_output=True, timeout=30)
+            _stop_sdrconnect()
         else:
-            result = subprocess.run(
-                ['docker', 'compose', '-p', 'retina-node', 'stop',
-                 'blah2', 'blah2_api', 'blah2_web', 'blah2_host'],
+            result = compose.run(
+                ['stop', 'blah2', 'blah2_api', 'blah2_web', 'blah2_host'],
                 cwd=retina_node_path,
                 capture_output=True, text=True, timeout=60
             )
@@ -323,8 +392,8 @@ def _set_mode_locked(mode, current_mode, retina_node_path):
                 return jsonify({'success': False,
                                 'error': f'Failed to stop blah2: {result.stderr or result.stdout}'}), 500
 
-        result = subprocess.run(
-            ['docker', 'compose', '-p', 'retina-node', '--profile', 'spectrum', 'up', '-d', 'retina-spectrum'],
+        result = compose.run(
+            ['--profile', 'spectrum', 'up', '-d', 'retina-spectrum'],
             cwd=retina_node_path,
             capture_output=True, text=True, timeout=120
         )
@@ -337,14 +406,13 @@ def _set_mode_locked(mode, current_mode, retina_node_path):
         _write_mode(mode)
 
         if current_mode == 'spectrum':
-            subprocess.run(['docker', 'compose', '-p', 'retina-node', 'stop', 'retina-spectrum'],
-                           cwd=retina_node_path, capture_output=True, timeout=60)
-            subprocess.run(['docker', 'compose', '-p', 'retina-node', 'rm', '-sf', 'retina-spectrum'],
-                           cwd=retina_node_path, capture_output=True, timeout=30)
+            compose.run(['stop', 'retina-spectrum'],
+                        cwd=retina_node_path, capture_output=True, timeout=60)
+            compose.run(['rm', '-sf', 'retina-spectrum'],
+                        cwd=retina_node_path, capture_output=True, timeout=30)
         else:
-            result = subprocess.run(
-                ['docker', 'compose', '-p', 'retina-node', 'stop',
-                 'blah2', 'blah2_api', 'blah2_web', 'blah2_host'],
+            result = compose.run(
+                ['stop', 'blah2', 'blah2_api', 'blah2_web', 'blah2_host'],
                 cwd=retina_node_path,
                 capture_output=True, text=True, timeout=60
             )
@@ -364,11 +432,10 @@ def _set_mode_locked(mode, current_mode, retina_node_path):
 
     else:  # radar
         if current_mode == 'sdrconnect':
-            subprocess.run(['systemctl', 'stop', 'sdrconnect.service'],
-                           capture_output=True, timeout=30)
+            _stop_sdrconnect()
         else:
-            result = subprocess.run(
-                ['docker', 'compose', '-p', 'retina-node', 'stop', 'retina-spectrum'],
+            result = compose.run(
+                ['stop', 'retina-spectrum'],
                 cwd=retina_node_path,
                 capture_output=True, text=True, timeout=60
             )
@@ -378,8 +445,8 @@ def _set_mode_locked(mode, current_mode, retina_node_path):
 
             # Remove the stopped container so it cannot be auto-restarted and
             # so the SDR device is cleanly released before blah2 starts.
-            subprocess.run(
-                ['docker', 'compose', '-p', 'retina-node', 'rm', '-sf', 'retina-spectrum'],
+            compose.run(
+                ['rm', '-sf', 'retina-spectrum'],
                 cwd=retina_node_path,
                 capture_output=True, text=True, timeout=30
             )
@@ -391,9 +458,8 @@ def _set_mode_locked(mode, current_mode, retina_node_path):
         _stop_blah2(retina_node_path)
         restart_sdrplay_service()
 
-        result = subprocess.run(
-            ['docker', 'compose', '-p', 'retina-node', 'up', '-d', '--force-recreate',
-             'blah2', 'blah2_api', 'blah2_web', 'blah2_host', 'retina-tracker'],
+        result = compose.run(
+            _radar_up_args(),
             cwd=retina_node_path,
             capture_output=True, text=True, timeout=120
         )
@@ -427,6 +493,7 @@ def spectrum_ready():
 
 
 @bp.route('/api/sdrconnect/ready', methods=['GET'])
+@host_only('SDRconnect')
 def sdrconnect_ready():
     """Probe sdrconnect.service to see if it is up yet.
 
@@ -464,16 +531,15 @@ def _enforce_radar_mode_locked(retina_node_path: str) -> None:
     """The body of enforce_radar_mode, with the lock held. Raises on a timeout."""
     from app import app
 
-    subprocess.run(
-        ['docker', 'compose', '-p', 'retina-node', 'stop', 'retina-spectrum'],
+    compose.run(
+        ['stop', 'retina-spectrum'],
         cwd=retina_node_path, capture_output=True, timeout=60
     )
-    subprocess.run(
-        ['docker', 'compose', '-p', 'retina-node', 'rm', '-sf', 'retina-spectrum'],
+    compose.run(
+        ['rm', '-sf', 'retina-spectrum'],
         cwd=retina_node_path, capture_output=True, timeout=30
     )
-    subprocess.run(['systemctl', 'stop', 'sdrconnect.service'],
-                   capture_output=True, timeout=30)
+    _stop_sdrconnect()
     # See docs/features/sdr-mode.md#stop-blah2-first.
     _stop_blah2(retina_node_path)
     restart_sdrplay_service()
@@ -481,9 +547,8 @@ def _enforce_radar_mode_locked(retina_node_path: str) -> None:
     # and retina-tracker depend on it completing, so a failed merge leaves them
     # (and blah2_host, behind blah2) stopped.
     # See docs/features/sdr-mode.md#returning-to-radar.
-    result = subprocess.run(
-        ['docker', 'compose', '-p', 'retina-node', 'up', '-d', '--force-recreate',
-         'blah2', 'blah2_api', 'blah2_web', 'blah2_host', 'retina-tracker'],
+    result = compose.run(
+        _radar_up_args(),
         cwd=retina_node_path, capture_output=True, text=True, timeout=120
     )
     if result.returncode != 0:

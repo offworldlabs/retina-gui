@@ -19,7 +19,7 @@
 <div class="page">
 
     {# Parent row: which node (or the fleet-wide Summary). #}
-    {% block navbar %}{{ fleet_bar(fleet_nodes, node_id, active_page) }}{% endblock %}
+    {% block navbar %}{% if not desktop_mode %}{{ fleet_bar(fleet_nodes, node_id, active_page) }}{% endif %}{% endblock %}
 
     {# Child row: which page of the node named above. Blanked by pages that are
        not scoped to a single node — Summary — and by the setup wizard, where
@@ -36,7 +36,7 @@
     {% block footer %}
     <footer class="foot">
         <span>Node <span class="mono">{{ node_id or '-' }}</span></span>
-        <span>owl-os <span class="mono">{{ owl_os_version or '-' }}</span></span>
+        {% if not desktop_mode %}<span>owl-os <span class="mono">{{ owl_os_version or '-' }}</span></span>{% endif %}
         <span>retina-node <span class="mono">{{ retina_node_version or 'Not installed' }}</span></span>
         <div class="foot-spacer"></div>
         {# Only on the owner pathway. The LAN has no session to end, whether

@@ -11,6 +11,7 @@ from urllib.parse import quote, urlsplit
 from flask import Blueprint, jsonify, render_template
 
 from mdns_peers import sort_key
+from node_platform import host_only, is_desktop
 
 bp = Blueprint("fleet", __name__)
 
@@ -135,7 +136,12 @@ def discovered_nodes():
 
 
 def banner_nodes():
-    """The tabs to draw."""
+    """The tabs to draw: none on a desktop node, which has no mDNS to find nodes.
+
+    See docs/features/desktop-mode.md#hidden-features.
+    """
+    if is_desktop():
+        return []
     return [peer_view(p) for p in discovered_nodes()]
 
 
@@ -224,6 +230,7 @@ def card_view(peer):
 # ── Routes ─────────────────────────────────────────────────────
 
 @bp.route("/summary")
+@host_only("The fleet view")
 def summary():
     """The fleet, as cards: what do I have, and is any of it unwell.
 
@@ -239,6 +246,7 @@ def summary():
 
 
 @bp.route("/api/fleet/peers")
+@host_only("The fleet view")
 def fleet_peers():
     """The discovered nodes as JSON."""
     from app import peers

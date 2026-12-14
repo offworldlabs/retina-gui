@@ -31,6 +31,8 @@ A node carries two independently versioned things: the owl-os root filesystem an
 
 On a freshly bootstrapped node only the owl-os version exists. The retina-node version appears after the first stack install.
 
+A desktop node has no `mender-update` and no owl-os. `get_versions` returns no owl-os version and, as the retina-node version, `installed_stack_version`: the tag of `services.config-merger.image` in `<RETINA_NODE_PATH>/docker-compose.yaml`. A `${VAR:-default}` tag reads as its default. See [desktop-mode.md](desktop-mode.md#setup-wizard).
+
 ## Version parsing
 
 Only stable releases are ever offered or compared. Pre-releases are excluded on purpose: a node offered an `-rc` or `-dev` build as "latest" would be updated onto an untested build.
@@ -58,7 +60,7 @@ The caches exist because the wizard polls both check routes every 5 s while its 
 
 ## Install flow
 
-`POST /mender/install` (optional body `{"version": "v0.3.11"}`, default is the latest stable release):
+`POST /mender/install` (optional body `{"version": "v0.3.11"}`, default is the latest stable release). On a desktop node it answers 409 "Updates come from the RETINA Node desktop app" before anything else, and `MenderClient.install_from_url` refuses the same way. The steps below are the Pi's:
 
 1. Refuse with 409 if Auto-Calibrate is running. `calibrator.is_running()` is checked directly, not only through the calibration lock file, because an ADS-B calibration run has no time limit and can outlive that lock file's 20-minute staleness window.
 2. `device_state.ensure_cloud_services_enabled`: if cloud services were disabled, restore `mender.conf`, enable and start the Mender services, and wait up to about 60 s for a JWT.
@@ -106,6 +108,8 @@ If the page is reloaded mid-install, `/mender/check` reports `installing` with `
 | A stack is installed and the wizard has completed once | `installing: false`, `current_version` only. Updates are the server's job from here |
 | Otherwise (nothing installed, or first wizard run on a node that shipped with a stack) | `latest_version`, `latest_size_bytes`, `current_version` |
 | GitHub lookup failed | `{"error": ...}` |
+
+On a desktop node `/mender/check` answers `{"current_version": ..., "managed_by_app": true}` whatever the state: the stack is installed and updated by the RETINA Node desktop app, never offered by the GUI. `/mender/check-os` and `/mender/cloud-services` are 404 there.
 
 The `stage` comes from `mender-update.status` if present, else the lock's `stage`, else `downloading`. `version` is the lock's release name, or the placeholder `system update` for a server-pushed update (the page does not display it).
 

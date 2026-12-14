@@ -8,6 +8,7 @@ See docs/features/tutorial.md.
 from flask import Blueprint, redirect, request
 
 import tutorial
+from node_platform import is_desktop
 
 bp = Blueprint("tutorial", __name__)
 
@@ -23,6 +24,8 @@ def _starting_run_tours_summary():
     reviewed on a single node. Asked once, by `start`.
     See docs/features/tutorial.md#which-steps-run.
     """
+    if is_desktop():
+        return False
     from routes.fleet import discovered_nodes
 
     return _demo() or len(discovered_nodes()) > 1

@@ -17,6 +17,7 @@ from config_schema import (
 from form_utils import schema_to_form_fields
 from node_name import MAX_LENGTH as NAME_MAX_LENGTH
 from node_name import receiver_name
+from node_platform import host_only, is_desktop
 
 bp = Blueprint('config', __name__)
 
@@ -62,6 +63,16 @@ def _remote_access_context():
     # the claim. See docs/features/config-editor.md#node-claim
     telemetry = telemetry_status.read()
 
+    # Asked of systemd: whether the connector is up is all the node can know.
+    # A desktop node has no cloudflared and hides the section.
+    # See docs/features/desktop-mode.md#hidden-features.
+    if is_desktop():
+        tunnel = None
+    elif remote_access.is_enabled():
+        tunnel = tunnel_status()
+    else:
+        tunnel = 'off'
+
     return {
         'remote_access': remote_access.status(),
         # Empty when nothing was ever given, which is the ordinary case.
@@ -77,8 +88,7 @@ def _remote_access_context():
         # The *enforced* shell state, read back from mender-connect's config,
         # not what we recorded. None when that config cannot be read.
         'shell_enforced': mender_connect.is_shell_enabled(),
-        # Asked of systemd: whether the connector is up is all the node can know.
-        'remote_tunnel': tunnel_status() if remote_access.is_enabled() else 'off',
+        'remote_tunnel': tunnel,
         # Derived, not reported, so it can be shown before provisioning.
         'remote_host': f"{read_node_id()}.{REMOTE_ACCESS_DOMAIN}",
     }
@@ -161,6 +171,7 @@ def rf_status():
 
 
 @bp.route("/ssh-keys", methods=["POST"])
+@host_only("SSH keys")
 def add_key():
     from app import ssh_keys
     from ssh_keys import SSHKeyManager
@@ -172,6 +183,7 @@ def add_key():
 
 
 @bp.route("/ssh-keys/delete", methods=["POST"])
+@host_only("SSH keys")
 def delete_key():
     from app import ssh_keys
 
@@ -182,6 +194,7 @@ def delete_key():
 
 
 @bp.route("/node-name", methods=["POST"])
+@host_only("Node naming")
 def set_node_name():
     """Rename this node.
 

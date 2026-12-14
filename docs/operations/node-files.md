@@ -3,7 +3,8 @@
 Where retina-gui lives on a node, how it is run, and every file and environment variable it
 reads or writes there. retina-gui ships inside the owl-os image and runs as a systemd unit, not
 a container. Its mutable state lives on the `/data` partition, which survives OS updates; the
-code itself is on the A/B rootfs, which every OS update replaces.
+code itself is on the A/B rootfs, which every OS update replaces. A desktop node is the exception:
+it runs the GUI as a container (see [Where it lives](#where-it-lives)).
 
 ## Where it lives
 
@@ -14,6 +15,10 @@ code itself is on the A/B rootfs, which every OS update replaces.
 | [systemd/retina-gui.service](../../systemd/retina-gui.service) | The unit that runs the GUI |
 | [systemd/sdrconnect.service](../../systemd/sdrconnect.service) | The SDRconnect server unit that SDRconnect mode starts and stops |
 | [src/services.py](../../src/services.py) | Every path and environment variable default |
+
+A desktop node runs the GUI as a container in the retina-node compose project, with the data root
+mounted at the same path as on the host, instead of as a systemd unit. Its paths come from the
+environment variables below. See [desktop-mode.md](../features/desktop-mode.md).
 
 ## The systemd units
 
@@ -100,7 +105,7 @@ default to `dev_data/` in the repo instead of `/data`.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DEV_MODE` | off | `1`, `true` or `yes`: local development, no real device. Skips startup repairs, uses `dev_data/`, relaxes cookie security. |
-| `DATA_DIR` | `/data/retina-gui` | retina-gui's state directory. The blah2-arm watchdog hard-codes `/data/retina-gui`, so changing this on a node decouples the two. |
+| `DATA_DIR` | `/data/retina-gui` | retina-gui's state directory. The blah2-arm watchdog hard-codes `/data/retina-gui`, so changing this on a node decouples the two. Desktop: `GUI_DATA_DIR` under the data root; compose calls use the node's `DATA_DIR` from `RETINA_DESKTOP_ENV`. |
 | `USER_CONFIG_PATH` | `/data/retina-node/config/user.yml` | |
 | `MERGED_CONFIG_PATH` | `/data/retina-node/config/config.yml` | |
 | `RETINA_NODE_PATH` | `/data/mender-docker-compose/current/manifests` | Compose project directory |
@@ -119,8 +124,12 @@ default to `dev_data/` in the repo instead of `/data`.
 | `ACCESS_CONFIG_PATH` | `/data/cloudflared/access.json` | |
 | `MENDER_CONNECT_CONF` | `/etc/mender/mender-connect.conf` | |
 | `SECRET_KEY` | unset | Overrides the persisted `secret-key` file |
-| `SESSION_COOKIE_SECURE` | on (off in dev) | Set in `app.py`. Permits Secure cookies on the owner pathway. |
-| `PORT` | `80` | Set in `app.py` |
+| `SESSION_COOKIE_SECURE` | on (off in dev) | Set in `app.py`. Permits Secure cookies on the owner pathway. Desktop: empty, so off. |
+| `PORT` | `80` | Set in `app.py`. Desktop: `RETINA_GUI_PORT`, 8079 by default. |
+| `BIND_HOST` | `::` on a Pi, `127.0.0.1` on a desktop node (also when empty) | Set in `app.py` (`bind_host`). The address the server binds. A desktop node bound to loopback answers 403 to any Host but `127.0.0.1`, `localhost` or `::1`; `::` or another address opens it to the LAN. See [desktop-mode.md](../features/desktop-mode.md#port-binding-and-cookies). |
+| `RETINA_PLATFORM` | `pi` | `desktop` runs the GUI as a container on a desktop node. Read on every call by `node_platform.is_desktop`. See [desktop-mode.md](../features/desktop-mode.md#turning-it-on). |
+| `RETINA_DESKTOP_ENV` | unset | Desktop only: the node's `KEY=VALUE` environment file, overlaid on the environment of every `docker compose` call. With it unset or unreadable, or without a `DATA_DIR` line, those calls do not run. Its `DOCKER_HOST` and `DOCKER_CONTEXT` lines are ignored. See [desktop-mode.md](../features/desktop-mode.md#compose-calls). |
+| `RSPDUO_WATCHDOG_USB_DIR` | `/sys/bus/usb/devices` | Desktop only: where the RSPduo watchdog looks for the USB device it may reset (`desktop_watchdog.py`). |
 | `FLASK_DEBUG` | `false` | Set in `app.py` |
 | `MDNS_PEERS_FIXTURE` | unset | Dev mode only: a fixture file of fake peers (`mdns_peers.py`) |
 | `DEV_NODE_VERSION` | `v1.0.0` | Dev mode only: the retina-node version to pretend is installed (`mender.py`) |

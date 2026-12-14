@@ -11,7 +11,10 @@ removes what it finds. See docs/architecture.md#stack-reconcile.
 import re
 import subprocess
 
-PROJECT = "retina-node"
+import compose
+from compose import PROJECT, PROTECTED_SERVICES
+from node_platform import is_desktop
+
 PROJECT_LABEL = "com.docker.compose.project"
 
 # Compose's rename prefix: 12 hex chars of the container id, then the
@@ -23,7 +26,9 @@ def find_stale_containers(project=PROJECT, timeout=30):
     """Containers in `project` still carrying compose's rename prefix.
 
     Returns a list of names; empty on any error, since this is only ever
-    used to decide whether to attempt a repair.
+    used to decide whether to attempt a repair. A desktop node never lists a
+    protected one: the renamed retina-gui may be this very process.
+    See docs/features/desktop-mode.md#compose-calls.
     """
     try:
         result = subprocess.run(
@@ -37,7 +42,8 @@ def find_stale_containers(project=PROJECT, timeout=30):
     if result.returncode != 0:
         return []
     return [name for name in result.stdout.split()
-            if STALE_NAME_RE.match(name)]
+            if STALE_NAME_RE.match(name)
+            and not (is_desktop() and STALE_NAME_RE.sub("", name) in PROTECTED_SERVICES)]
 
 
 def reconcile(retina_node_path, project=PROJECT, bring_up=True):
@@ -71,8 +77,8 @@ def reconcile(retina_node_path, project=PROJECT, bring_up=True):
     # Plain `up -d`, not --force-recreate: create what is missing and leave
     # healthy containers alone.
     try:
-        result = subprocess.run(
-            ["docker", "compose", "-p", project, "up", "-d", "--remove-orphans"],
+        result = compose.run(
+            ["up", "-d", "--remove-orphans"], project=project,
             cwd=retina_node_path, capture_output=True, text=True, timeout=300,
         )
         if result.returncode != 0:
