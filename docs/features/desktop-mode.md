@@ -134,6 +134,10 @@ backfill, and the spectrum stop and stale-container repair under the restart loc
 
 ## Setup wizard
 
+Home shows the Start Setup banner until the wizard completes. On a Pi the banner follows the
+missing stack, but the desktop app installs the stack before the GUI runs, so there it follows
+the setup-completed flag.
+
 The wizard drops two steps. `setup.html` leaves out the System and Name panels, and the step
 list is built from the panels in the page, so nothing else changes. The order is agreements,
 contact, radar (Packages), location, towers, calibrate, account, complete.

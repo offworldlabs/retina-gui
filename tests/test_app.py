@@ -1745,6 +1745,20 @@ def test_a_desktop_node_refuses_the_host_only_routes(app_client, tmp_path, monke
     assert [c.args[0] for c in run.call_args_list if os.path.basename(c.args[0][0]) in host_tools] == []
 
 
+def test_a_desktop_node_offers_setup_until_the_wizard_completes(app_client, monkeypatch):
+    """The stack is installed before the GUI runs, so its version says nothing about setup.
+    See docs/features/desktop-mode.md#setup-wizard."""
+    import app as app_module
+    monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+    monkeypatch.setattr(app_module.device_state, 'is_setup_wizard_in_progress', lambda: False)
+    monkeypatch.setattr('mender.installed_stack_version', lambda: '1.2.3')
+    os.remove(app_module.device_state.setup_wizard_completed_flag)  # backfilled at start from the fixture's config
+    page = app_client.get('/').data
+    assert b'href="/set-up"' in page and b'Welcome to RETINA Node' in page
+    app_module.device_state.mark_setup_wizard_completed()
+    assert b'href="/set-up"' not in app_client.get('/').data
+
+
 def test_a_desktop_node_starts_without_touching_the_host(app_client, temp_dir, tmp_path, monkeypatch):
     """No systemctl, pkill or support access marker at boot: their host services
     are not there. The stack repair still runs, through compose."""
