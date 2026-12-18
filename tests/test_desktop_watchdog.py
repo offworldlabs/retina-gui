@@ -48,7 +48,7 @@ def docker_calls(tmp_path, monkeypatch):
         if argv[:2] == ['docker', 'inspect']:
             stdout = '0123456789abcdef' * 4 + ' 0 2026-01-01T00:00:00.123456789Z\n'
         elif argv[4:] == ['config', '--services']:
-            stdout = 'node-identity\nconfig-merger\nsdrplay-api\nblah2\nretina-tracker\nmender-auth\nretina-gui\n'
+            stdout = 'node-identity\nconfig-merger\nsdrplay-api\nblah2\nretina-tracker\nretina-gui\n'
         return subprocess.CompletedProcess(argv, 0, stdout, '')
 
     with patch('subprocess.run', side_effect=record):
@@ -70,7 +70,7 @@ def test_stale_map_data_restarts_the_sdr_api_and_radar_but_never_the_gui(docker_
 
     assert compose_calls(docker_calls) == RECOVERY
     assert all(locked for argv, locked in docker_calls if argv[:2] == ['docker', 'compose'])
-    assert not [argv for argv, _ in docker_calls if {'retina-gui', 'mender-auth', 'node-identity'} & set(argv)]
+    assert not [argv for argv, _ in docker_calls if {'retina-gui', 'node-identity'} & set(argv)]
 
 
 def test_fresh_map_data_does_nothing(docker_calls, monkeypatch):

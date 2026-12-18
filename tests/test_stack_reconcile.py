@@ -164,7 +164,7 @@ class TestDesktopNode:
             if args[:3] == ['docker', 'ps', '-a']:
                 return ok('56f30a56ce9b_retina-gui\nb37c58b1ec89_blah2\nretina-gui\n')
             if args[4:] == ['config', '--services']:
-                return ok('node-identity\nconfig-merger\nsdrplay-api\nblah2\nmender-auth\nretina-gui\n')
+                return ok('node-identity\nconfig-merger\nsdrplay-api\nblah2\nretina-gui\n')
             return ok()
 
         with patch('subprocess.run', side_effect=record):

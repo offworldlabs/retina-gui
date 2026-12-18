@@ -15,9 +15,9 @@ from node_platform import is_desktop
 log = logging.getLogger(__name__)
 
 PROJECT = "retina-node"
-# The GUI's own container and the Mender identity pair. Each one's
+# The GUI's own container and the node's identity. Each one's
 # container_name equals its service name, which stack_reconcile relies on.
-PROTECTED_SERVICES = ("retina-gui", "mender-auth", "node-identity")
+PROTECTED_SERVICES = ("retina-gui", "node-identity")
 SDRPLAY_SERVICE = "sdrplay-api"
 
 # Subcommands that create, start, stop or remove containers. On a desktop node

@@ -63,7 +63,7 @@ refuses what it is given:
 | Rule | Detail |
 | --- | --- |
 | Environment | `os.environ` overlaid with the `KEY=VALUE` lines of the file named by `RETINA_DESKTOP_ENV`. The GUI's own `DATA_DIR` is not the node's, so the file must set a non-empty `DATA_DIR`. If the variable is unset, the file cannot be read or it has no `DATA_DIR` line, nothing runs and the call returns a failed `CompletedProcess`. `DOCKER_HOST` and `DOCKER_CONTEXT` lines in the file are ignored: they are for the desktop app's own Docker CLI on the host, and the GUI uses the socket mounted into its container. |
-| Protected services | `retina-gui`, `mender-auth` and `node-identity` (`PROTECTED_SERVICES`). A call that names one raises `ValueError`. |
+| Protected services | `retina-gui` and `node-identity` (`PROTECTED_SERVICES`). A call that names one raises `ValueError`. |
 | `down` | Always a `ValueError`. |
 | `--no-deps` | Added to `up` and `run`. Without it compose starts a service's dependencies, and `node-identity` is one. |
 | `--remove-orphans` | Dropped. |

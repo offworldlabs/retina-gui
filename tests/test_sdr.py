@@ -858,7 +858,7 @@ class TestDesktopNode:
         import app as app_module
         import routes.sdr as mode_module
         services = ('node-identity\nconfig-merger\nsdrplay-api\nblah2_api\nblah2\nblah2_web\nblah2_host\n'
-                    'tar1090\nadsb2dd\nretina-tracker\nretina-telemetry\nmender-auth\nretina-gui\n')
+                    'tar1090\nadsb2dd\nretina-tracker\nretina-telemetry\nretina-gui\n')
         calls = []
 
         def run(argv, **kwargs):
@@ -873,7 +873,7 @@ class TestDesktopNode:
             (argv, locked) for argv, _, locked in calls]
         assert not [argv for argv, _, _ in calls if argv[0] in ('systemctl', 'pkill')]
         compose_calls = [(argv, env) for argv, env, _ in calls if argv[:2] == ['docker', 'compose']]
-        assert not [argv for argv, _ in compose_calls if {'retina-gui', 'mender-auth', 'node-identity'} & set(argv)]
+        assert not [argv for argv, _ in compose_calls if {'retina-gui', 'node-identity'} & set(argv)]
         assert [env.get('DATA_DIR') for _, env in compose_calls] == [self.node_data] * len(compose_calls)
         assert [argv for argv, _ in compose_calls if 'up' in argv] == [[
             'docker', 'compose', '-p', 'retina-node', 'up', '--no-deps', '-d', '--force-recreate',
