@@ -29,6 +29,8 @@ Files on the node:
 | `/data/cloudflared/access.json` | node-infra, installed by owl-os | `{"team_domain": ..., "aud": ...}` for Access verification. |
 | `/etc/mender/mender-connect.conf` | `MenderConnect._write` | mender-connect's own config, on the A/B rootfs. |
 
+A desktop node has no tunnel, SSH keys, Mender shell or owner password. Its remote access controls, SSH keys and password routes answer 404, and it is reached at `127.0.0.1` or `localhost`, which is the LAN pathway. See [desktop-mode.md](desktop-mode.md#hidden-features).
+
 ## Two pathways
 
 | Pathway | Hostnames | Who uses it | Authentication |

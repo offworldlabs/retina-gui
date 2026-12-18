@@ -3,6 +3,8 @@
 Pure data and URL building, no Flask. See docs/features/tutorial.md.
 """
 
+from node_platform import is_desktop
+
 SUMMARY, HOME, CONFIG = "/summary", "/", "/config"
 
 # Where the Controller step sends an owner who wants every view explained.
@@ -11,9 +13,10 @@ NODE_DATA_WIKI_URL = "https://github.com/offworldlabs/owl-os/wiki/3-Understandin
 WIKI_URL = "https://github.com/offworldlabs/owl-os/wiki"
 
 
-def _target(name, arrow=True):
-    """One highlighted region: every element whose data-tutorial lists `name`."""
-    return {"name": name, "arrow": arrow}
+def _target(name, arrow=True, host_only=False):
+    """One highlighted region: every element whose data-tutorial lists `name`.
+    A `host_only` region is not on the page of a desktop node."""
+    return {"name": name, "arrow": arrow, "host_only": host_only}
 
 
 def _image(name, width, height, alt, marks=()):
@@ -35,14 +38,18 @@ def _radar(marks):
 
 
 def _step(page, title, body, targets, image=None, link=None, click=False, closing=False,
-          welcome=False):
+          welcome=False, host_only=False, desktop_body=None):
     """One step. `click` makes it a hand-over: the owner clicks the lit thing
     itself to go on. See docs/features/tutorial.md#click-through-steps.
     `closing` marks the step every run ends on, whatever it toured.
     See docs/features/tutorial.md#which-steps-run.
     `welcome` marks the greeting every run opens with: it points at nothing,
     stands in the middle of the page, and its title carries the owner's name.
-    See docs/features/tutorial.md#the-welcome."""
+    See docs/features/tutorial.md#the-welcome.
+    Every step carries `centred`: a card that stands in the middle of the page and
+    is not the welcome. Only a desktop node's closing step has it.
+    `host_only` leaves the step out on a desktop node, and `desktop_body` is what
+    it says there instead. See docs/features/desktop-mode.md#hidden-features."""
     return {
         "page": page,
         "title": title,
@@ -53,6 +60,9 @@ def _step(page, title, body, targets, image=None, link=None, click=False, closin
         "click": click,
         "closing": closing,
         "welcome": welcome,
+        "centred": False,
+        "host_only": host_only,
+        "desktop_body": desktop_body,
     }
 
 
@@ -108,7 +118,8 @@ STEPS = (
           "This is your node's Home page, headed with the name of its site, "
           "and the highlighted tab at the top always shows which node you are "
           "looking at.",
-          ["home-head", "fleet-this-tab"]),
+          ["home-head", _target("fleet-this-tab", host_only=True)],
+          desktop_body="This is your node's Home page, headed with the name of its site."),
     _step(HOME, "System information",
           "Listening on names the broadcast tower this node is tuned to, and "
           "Telemetry shows whether it is streaming and the identifier you use to "
@@ -158,7 +169,9 @@ STEPS = (
     _step(HOME, "Open Configuration",
           "Click Config in the bar under the node tabs to continue to the "
           "Configuration page.",
-          ["subnav-config"], click=True),
+          ["subnav-config"], click=True,
+          desktop_body="Click Config in the bar at the top to continue to the "
+                       "Configuration page."),
 
     # ── Configuration ──
     # After the welcome and Apply steps these follow the page from top to bottom.
@@ -177,11 +190,13 @@ STEPS = (
     _step(CONFIG, "Mode",
           "Switch the node between Radar, a live Spectrum analyser and SDRconnect "
           "for a desktop SDR app; the radar pauses in the other two.",
-          ["cfg-mode-nav", _target("cfg-mode", arrow=False)]),
+          ["cfg-mode-nav", _target("cfg-mode", arrow=False)],
+          desktop_body="Switch the node between Radar and a live Spectrum analyser; "
+                       "the radar pauses while the analyser runs."),
     _step(CONFIG, "Wi-Fi network",
           "Shows the Ethernet and Wi-Fi connection and is where you choose the "
           "Wi-Fi network this node joins.",
-          ["cfg-network-nav", _target("cfg-network", arrow=False)]),
+          ["cfg-network-nav", _target("cfg-network", arrow=False)], host_only=True),
     _step(CONFIG, "Cached Towers",
           "Lists the broadcast towers found near you during setup, where picking "
           "one fills in the Tower section below and you can add or remove towers "
@@ -227,7 +242,7 @@ STEPS = (
     _step(CONFIG, "SSH Access",
           "Lists the public keys allowed to log in to this node from a terminal, "
           "and is where you add your own.",
-          ["cfg-ssh-nav", _target("cfg-ssh", arrow=False)]),
+          ["cfg-ssh-nav", _target("cfg-ssh", arrow=False)], host_only=True),
 
     # ── Back on Summary to close ──
     # Every run ends here, a single node's too: it is where the links are.
@@ -239,16 +254,41 @@ STEPS = (
 )
 
 
+def _summary_run(include_summary):
+    """A desktop node serves no Summary page, so no run tours it."""
+    return include_summary and not is_desktop()
+
+
+def _shown(step, desktop):
+    """The step as one run sees it, without the desktop markers. On a desktop
+    node the closing step stays on Home, where a centred card stands in for
+    Summary's links."""
+    shown = {k: v for k, v in step.items() if k not in ("host_only", "desktop_body")}
+    shown["targets"] = [{k: v for k, v in t.items() if k != "host_only"}
+                        for t in step["targets"] if not (desktop and t["host_only"])]
+    if desktop:
+        shown["body"] = step["desktop_body"] or step["body"]
+        if step["closing"]:
+            shown.update(page=HOME, targets=[], centred=True)
+    return shown
+
+
 def steps_for(include_summary):
     """The steps of one run: everything, or everything but Summary's opening
     steps. The welcome opens every run, on the page the run starts on, and
-    the closing step, also on Summary, ends every run."""
+    the closing step, also on Summary, ends every run. A desktop node leaves
+    out its host-only steps and closes on Home.
+    See docs/features/desktop-mode.md#hidden-features."""
+    desktop = is_desktop()
+    include_summary = _summary_run(include_summary)
     steps = []
     for s in STEPS:
+        if desktop and s["host_only"]:
+            continue
         if s["welcome"]:
-            steps.append(dict(s, page=SUMMARY if include_summary else HOME))
+            steps.append(dict(_shown(s, desktop), page=SUMMARY if include_summary else HOME))
         elif include_summary or s["page"] != SUMMARY or s["closing"]:
-            steps.append(s)
+            steps.append(_shown(s, desktop))
     return steps
 
 
@@ -270,7 +310,7 @@ def step_url(page, number, include_summary=False, demo=False):
 def first_url(include_summary, demo=False):
     """Where a run starts."""
     return step_url(steps_for(include_summary)[0]["page"], 1,
-                    include_summary, demo)
+                    _summary_run(include_summary), demo)
 
 
 def payload(path, step_arg, include_summary, demo=False, owner_name=None):
@@ -280,6 +320,7 @@ def payload(path, step_arg, include_summary, demo=False, owner_name=None):
     hand-edited link renders the plain page instead of a tour pointing at
     things that are not there. `owner_name` finishes the welcome's title.
     """
+    include_summary = _summary_run(include_summary)
     steps = steps_for(include_summary)
     try:
         number = int(step_arg)
@@ -295,7 +336,7 @@ def payload(path, step_arg, include_summary, demo=False, owner_name=None):
         "current": number - 1,
         "steps": [dict(finished(s), url=step_url(s["page"], i, include_summary, demo))
                   for i, s in enumerate(steps, start=1)],
-        # Finishing stays on Summary, whose links the closing step has just
-        # pointed at.
-        "exit_url": SUMMARY + ("?demo=1" if demo else ""),
+        # Finishing stays on the page the closing step is on: Summary, whose links
+        # it has just pointed at, or Home on a desktop node.
+        "exit_url": steps[-1]["page"] + ("?demo=1" if demo else ""),
     }

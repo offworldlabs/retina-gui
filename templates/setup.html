@@ -2,7 +2,7 @@
 {# Imported again here: base.html's import lives in its own namespace and is
    not inherited by child templates, and the bar is used inside a block below. #}
 {% from "_fleet_bar.html" import fleet_bar %}
-{% block title %}OWL-OS Setup{% endblock %}
+{% block title %}{% if desktop_mode %}RETINA Node Setup{% else %}OWL-OS Setup{% endif %}{% endblock %}
 
 {% block head %}
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -21,17 +21,17 @@
 
     {# First child of .wiz on purpose: outside it, the bar would push the 100vh
        column down and overflow the viewport. #}
-    {{ fleet_bar(fleet_nodes, node_id, active_page, show_brand=false) }}
+    {% if not desktop_mode %}{{ fleet_bar(fleet_nodes, node_id, active_page, show_brand=false) }}{% endif %}
 
     <div class="wiz-head">
         <div class="wiz-head-inner">
             <a href="/" style="text-decoration:none;color:inherit;">
             <div class="ds-brand">
                 <div class="ds-brand-logo" style="background:transparent;border:0;padding:0;">
-                    <img src="/static/logo-192.png" alt="OWL-OS" width="28" height="28" style="display:block;" />
+                    <img src="/static/logo-192.png" alt="{% if desktop_mode %}RETINA Node{% else %}OWL-OS{% endif %}" width="28" height="28" style="display:block;" />
                 </div>
                 <div class="ds-brand-text">
-                    <div class="ds-brand-name">OWL-OS Setup</div>
+                    <div class="ds-brand-name">{% if desktop_mode %}RETINA Node Setup{% else %}OWL-OS Setup{% endif %}</div>
                     <div class="ds-brand-node">Node <span class="mono">{{ node_id or '-' }}</span></div>
                 </div>
                 <div class="ds-brand-text-mobile">Setup</div>
@@ -49,16 +49,23 @@
 
     <div class="wiz-body">
         <div class="wiz-body-inner setup-card">
-            {# Include order is step order. See docs/features/setup-wizard.md#step-order #}
+            {# Include order is step order. See docs/features/setup-wizard.md#step-order
+               A desktop node has no System or Name step; routes/setup.py
+               (DESKTOP_SKIPPED_STEPS) resumes a node that saved one at the next
+               step. See docs/features/desktop-mode.md#setup-wizard #}
 
             {% include "setup/_agreements.html" %}
             {% include "setup/_contact.html" %}
+            {% if not desktop_mode %}
             {% include "setup/_system.html" %}
+            {% endif %}
             {% include "setup/_packages.html" %}
             {% include "setup/_location.html" %}
             {% include "setup/_towers.html" %}
             {% include "setup/_calibrate.html" %}
+            {% if not desktop_mode %}
             {% include "setup/_name.html" %}
+            {% endif %}
             {% include "setup/_claim.html" %}
             {% include "setup/_complete.html" %}
 
@@ -83,16 +90,23 @@
             </div>
 
             {# System update. Automatic: this page only reports progress. #}
+            {% if not desktop_mode %}
             <div id="stepBtns-system" class="step-foot-btns" style="display:none;">
                 <span id="systemInstallStatus" style="font-size:13px;color:var(--ink-3);"></span>
                 <button type="button" class="ds-btn ghost"   id="systemNextBtn"   style="display:none;">Continue →</button>
             </div>
+            {% endif %}
 
-            {# Packages #}
+            {# Packages. A desktop node only reports what the RETINA Node app
+               installed, so there is nothing to install or wait for. #}
             <div id="stepBtns-radar" class="step-foot-btns" style="display:none;">
+                {% if desktop_mode %}
+                <button type="button" class="ds-btn primary" id="radarNextBtn">Continue →</button>
+                {% else %}
                 <span id="radarInstallStatus" style="font-size:13px;color:var(--ink-3);"></span>
                 <button type="button" class="ds-btn ghost" id="radarInstallBtn" style="display:none;">Install selected</button>
                 <button type="button" class="ds-btn ghost" id="radarNextBtn"   style="display:none;">Next →</button>
+                {% endif %}
             </div>
 
             {# Location #}
@@ -118,10 +132,12 @@
             </div>
 
             {# Name. Optional: an empty box skipped leaves the node unnamed. #}
+            {% if not desktop_mode %}
             <div id="stepBtns-name" class="step-foot-btns" style="display:none;">
                 <button type="button" class="ds-btn ghost"   id="wizNodeNameSkipBtn">Skip</button>
                 <button type="button" class="ds-btn primary" id="wizNodeNameSaveBtn">Save and continue</button>
             </div>
+            {% endif %}
 
             {# Your email. Optional in the same way, Skip on every run; an owned
                node gets Skip only. Last before completion, so the owner
@@ -180,6 +196,6 @@
         // advice on a reload. The tower step overwrites it when it saves.
         // See docs/features/setup-wizard.md#filters
         window._chosenFcMhz = {{ capture_fc_mhz|tojson }};
-        initSetupWizard({{ resume_step|tojson }}, {{ dev_mode|default(false)|tojson }}, {{ is_rerun|default(false)|tojson }}, {{ demo_mode|default(false)|tojson }});
+        initSetupWizard({{ resume_step|tojson }}, {{ dev_mode|default(false)|tojson }}, {{ is_rerun|default(false)|tojson }}, {{ demo_mode|default(false)|tojson }}, {{ desktop_mode|default(false)|tojson }});
     </script>
 {% endblock %}

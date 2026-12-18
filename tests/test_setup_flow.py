@@ -5,6 +5,7 @@ See docs/features/setup-wizard.md#step-order.
 import json
 import os
 import re
+import subprocess
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -107,6 +108,52 @@ class TestResumingFromAnOlderBuild:
     def test_a_step_saved_by_this_build_resumes_there(self, app_client):
         app_client.post('/set-up/save-step', json={'step': 'account'})
         assert 'initSetupWizard("account"' in page(app_client)
+
+
+# ── Desktop node ───────────────────────────────────────────────
+
+
+class TestOnADesktopNode:
+    """The RETINA Node app owns the OS and the stack there.
+    See docs/features/desktop-mode.md#setup-wizard"""
+
+    def test_a_desktop_node_skips_the_os_update_and_naming_steps(self, app_client, monkeypatch):
+        monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+        assert step_order(page(app_client)) == [
+            'agreements', 'contact', 'radar', 'location', 'towers',
+            'calibrate', 'account', 'complete',
+        ]
+        # Saved by a page that had the step: resumes at the next one.
+        app_client.post('/set-up/save-step', json={'step': 'system'})
+        assert 'initSetupWizard("radar"' in page(app_client)
+
+    def test_a_desktop_node_shows_the_installed_stack_and_where_updates_come_from(
+            self, app_client, test_manifests_dir, monkeypatch):
+        monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+        with open(os.path.join(test_manifests_dir, 'docker-compose.yaml'), 'w') as f:
+            f.write('services:\n  config-merger:\n'
+                    '    image: ghcr.io/offworldlabs/retina-config-merger:v9.8.7\n')
+        calls = []
+        monkeypatch.setattr(subprocess, 'run', lambda argv, *a, **k: calls.append(argv)
+                            or subprocess.CompletedProcess(argv, 1, '', ''))
+        html = page(app_client)
+        radar = panel(html, 'radar')
+        assert 'v9.8.7' in radar
+        assert 'Updates come from the RETINA Node desktop app.' in radar
+        assert 'radarInstallBtn' not in html and 'regionCheck' not in html
+        assert 'id="cloudCheck"' in panel(html, 'agreements')
+        assert 'wizRemoteToggle' not in panel(html, 'contact')
+        assert calls == []  # no mender-update, busctl or any other host tool
+
+    def test_a_desktop_node_s_page_never_asks_mender(self):
+        """Those routes are refused there, and a refused cloud services
+        call would hold the owner on the agreements step."""
+        js = setup_js()
+        agreements = js[js.index('enterHooks.agreements = function'):js.index('enterHooks.contact = function')]
+        assert agreements.index('if (desktopMode) return null;') < agreements.index("postJSON('/mender/cloud-services'")
+        radar = js[js.index('enterHooks.radar = function'):js.index('leaveHooks.location = function')]
+        desktop = radar.index('if (desktopMode) {')
+        assert desktop < radar.index('return;', desktop) < radar.index("fetch('/mender/check')")
 
 
 # ── Agreements ─────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 """Tests for Flask app routes."""
+import importlib
 import json
 import os
 from unittest.mock import MagicMock, patch
@@ -1709,3 +1710,69 @@ class TestTelemetryConsentRoute:
                         content_type='application/json')
 
         assert app_module.device_state.get_telemetry_consent() is not None
+
+
+def test_a_desktop_node_refuses_the_host_only_routes(app_client, tmp_path, monkeypatch):
+    """Each refuses before it writes or shells out, and the two main pages ask
+    the host nothing. See docs/features/desktop-mode.md#hidden-features."""
+    import app as app_module
+    import remote_access
+    refused = {'SDRconnect': ['GET /api/sdrconnect/ready'], 'Node naming': ['POST /node-name'],
+               'Wi-Fi setup': ['GET /network/status', 'GET /network/wifi/scan', 'POST /network/wifi/connect',
+                               'GET /network/wifi/connect/status'], 'The fleet view': ['GET /summary', 'GET /api/fleet/peers'],
+               'SSH keys': ['POST /ssh-keys', 'POST /ssh-keys/delete'], 'Remote access': [
+                   'POST /remote-access/password', 'POST /remote-access/generate', 'POST /remote-access/shell',
+                   'POST /remote-access/toggle']}
+    # A tunnel token on disk, so a Pi's config page would ask systemd about cloudflared.
+    token = tmp_path / 'tunnel-token'
+    token.write_text('0123456789abcdef' * 4)
+    monkeypatch.setattr(remote_access.tunnel_status, '__defaults__', (str(token), 'cloudflared.service'))
+    monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+    with patch('subprocess.run', return_value=MagicMock(returncode=1, stdout='', stderr='')) as run:
+        for feature, routes in refused.items():
+            for route in routes:
+                method, path = route.split()
+                response = app_client.open(path, method=method)
+                assert (response.status_code, response.get_json()) == (
+                    404, {'error': f'{feature} is not available on a desktop node'}), route
+        response = app_client.post('/api/mode', json={'mode': 'sdrconnect'})
+        assert (response.status_code, response.get_json()) == (409, {'error': 'SDRconnect is not available on a desktop node'})
+        assert run.call_args_list == []
+        assert [app_client.get(path).status_code for path in ('/', '/config')] == [200, 200]
+        with app_module.app.test_request_context('/'):
+            assert app_module.inject_globals()['fleet_nodes'] == []
+    host_tools = {'systemctl', 'nmcli', 'avahi-browse', 'owl-mdns-identity', 'pkill', 'cloudflared'}
+    assert [c.args[0] for c in run.call_args_list if os.path.basename(c.args[0][0]) in host_tools] == []
+
+
+def test_a_desktop_node_offers_setup_until_the_wizard_completes(app_client, monkeypatch):
+    """The stack is installed before the GUI runs, so its version says nothing about setup.
+    See docs/features/desktop-mode.md#setup-wizard."""
+    import app as app_module
+    monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+    monkeypatch.setattr(app_module.device_state, 'is_setup_wizard_in_progress', lambda: False)
+    monkeypatch.setattr('mender.installed_stack_version', lambda: '1.2.3')
+    os.remove(app_module.device_state.setup_wizard_completed_flag)  # backfilled at start from the fixture's config
+    page = app_client.get('/').data
+    assert b'href="/set-up"' in page and b'Welcome to RETINA Node' in page
+    app_module.device_state.mark_setup_wizard_completed()
+    assert b'href="/set-up"' not in app_client.get('/').data
+
+
+def test_a_desktop_node_starts_without_touching_the_host(app_client, temp_dir, tmp_path, monkeypatch):
+    """No systemctl, pkill or support access marker at boot: their host services
+    are not there. The stack repair still runs, through compose."""
+    import app as app_module
+    import services
+    os.remove(os.path.join(temp_dir, 'remote-access-enabled'))  # written by the fixture's start, as a Pi
+    open(os.path.join(temp_dir, 'cloud-services-disabled'), 'w').close()  # a Pi then stops the Mender units
+    (tmp_path / 'desktop.env').write_text('DATA_DIR=/srv/retina-node\n')
+    monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+    monkeypatch.setenv('RETINA_DESKTOP_ENV', str(tmp_path / 'desktop.env'))
+    with patch('subprocess.run', return_value=MagicMock(returncode=0, stdout='', stderr='')) as run:
+        importlib.reload(services)
+        importlib.reload(app_module)
+    argvs = [c.args[0] for c in run.call_args_list]
+    assert [argv for argv in argvs if argv[0] in ('systemctl', 'pkill')] == []
+    assert ['docker', 'compose', '-p', 'retina-node', 'stop', 'retina-spectrum'] in argvs
+    assert not os.path.exists(os.path.join(temp_dir, 'remote-access-enabled'))

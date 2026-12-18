@@ -46,6 +46,9 @@
 
         <p id="contactMsg" style="display:none;font-size:13px;margin:0;"></p>
 
+        {# A desktop node has no support tunnel or Mender shell to allow.
+           See docs/features/desktop-mode.md#setup-wizard #}
+        {% if not desktop_mode %}
         <div class="wiz-section-label" style="margin-top:8px;">Support</div>
         <p style="font-size:12.5px;color:var(--ink-3);margin:-8px 0 0;">
             What our support team may do with this node when they are not at your
@@ -72,6 +75,7 @@
         </label>
 
         <p id="wizSupportMsg" style="display:none;font-size:13px;margin:0;"></p>
+        {% endif %}
     </div>
 
 </div>
