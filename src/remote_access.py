@@ -298,6 +298,23 @@ def classify_host(host, node_id, domain):
     return OWNER if host == f"{node_id}.{domain}" else LAN
 
 
+def tunnel_url(host, node_id, domain):
+    """`node_id`'s address on the tunnel, or None to link on the LAN instead.
+
+    `host` is the Host header of the page being drawn. Any name under the
+    domain counts, unlike classify_host: this picks a link, not who is let in.
+    None too when node_id is not a valid id, which has no name on the tunnel.
+    See docs/features/fleet-and-naming.md#links-over-the-tunnel.
+    """
+    host = (host or "").split(":")[0].strip().rstrip(".").lower()
+    domain = (domain or "").strip().strip(".").lower()
+    if not domain or not (host == domain or host.endswith("." + domain)):
+        return None
+    if not _NODE_ID_RE.match(node_id or ""):
+        return None
+    return f"https://{node_id}.{domain}/"
+
+
 def requires_presence(path):
     """True for operations refused on the owner pathway (see PRESENCE_REQUIRED_PREFIXES)."""
     return (path or "").startswith(PRESENCE_REQUIRED_PREFIXES)

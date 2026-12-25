@@ -265,11 +265,11 @@ pointer changes over them to say so.
   and do nothing. Another node may be running a build without the tour, and the page that
   follows has to be this node's Home.
 - **The click does not follow the link.** The overlay still takes the click and sends the
-  browser to the next step's own URL. A node's card and tab link to `http://ret<node_id>.local/`
-  (see [fleet-and-naming.md](fleet-and-naming.md#node-addresses)), which would drop the
-  `tutorial` parameter and, for someone who arrived by IP address, by the tunnel hostname or on
-  a development machine, move them to a host that may not resolve. Staying on the origin that is
-  serving the tour is what keeps it running everywhere.
+  browser to the next step's own URL. A node's card and tab link to the node's own
+  address (see [fleet-and-naming.md](fleet-and-naming.md#node-addresses)), which would drop the
+  `tutorial` parameter and, for someone who arrived by IP address or on a development machine,
+  move them to a host that may not resolve. Staying on the origin that is serving the tour is
+  what keeps it running everywhere.
 - **Nothing else becomes clickable.** Everything outside the lit regions stays inert, as on
   every other step.
 - **The click is the only way on.** There is no Next and the right arrow key does nothing on
