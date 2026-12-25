@@ -19,14 +19,6 @@ bp = Blueprint('calibrate', __name__, url_prefix='/calibrate')
 # docs/features/auto-calibrate.md#candidate-towers.
 MAX_TOWERS = 3
 
-# How many towers a live lookup asks for: more than a run tries, since some are
-# in another band or in use by another node.
-TOWER_LOOKUP_LIMIT = 20
-
-# Two frequencies this close are one tower. Not equality: /towers/select
-# truncates MHz to Hz and the Configuration page rounds, so they can differ by 1.
-SAME_TOWER_HZ = 1000
-
 # AGC bandwidths that enable hardware AGC on the reference channel. AGC would
 # fight the manual gain search, so calibration refuses to run with these set.
 AGC_BANDWIDTHS = (5, 50, 100)
@@ -46,13 +38,10 @@ def _tower_tx(tower):
         return None
 
 
-def _same_tower(fc, other_fc):
-    return abs(fc - other_fc) <= SAME_TOWER_HZ
-
-
-def _towers_to_alternates(towers, current_fc):
+def _towers_to_alternates(towers, current_fc, limit):
     """Convert a tower-finder `towers` list (cached or live) into the
-    {name, fc, tx} shape the calibrator expects, excluding the current tower.
+    {name, fc, tx} shape the calibrator expects, excluding the current tower
+    and capping at `limit`.
 
     Only alternates carry `tx`; the configured tower has none, which is how
     /calibrate/apply knows not to rewrite location.tx. A tower whose band
@@ -66,18 +55,20 @@ def _towers_to_alternates(towers, current_fc):
         if frequency_mhz is None:
             continue
         fc = int(float(frequency_mhz) * 1_000_000)
-        if _same_tower(fc, current_fc):
-            continue  # start() adds the current tower itself
+        if fc == current_fc:
+            continue  # already first in the list
         if band_capture_settings(fc) != current_band:
             continue
         alternates.append({"name": tower.get("callsign") or f"{frequency_mhz} MHz",
                            "fc": fc,
                            "tx": _tower_tx(tower)})
+        if len(alternates) >= limit:
+            break
     return alternates
 
 
-def _fetch_alternate_towers(merged, current_fc):
-    """Every alternate tower, best first, excluding the current one.
+def _fetch_alternate_towers(merged, current_fc, limit):
+    """Best-ranked alternate towers to try, excluding the current one.
 
     Prefers the setup wizard's cached (RF-informed) search, else a live
     geography lookup. Best-effort: returns [] when neither is available.
@@ -86,7 +77,7 @@ def _fetch_alternate_towers(merged, current_fc):
 
     cached = device_state.get_towers_cache()
     if cached and cached.get("towers"):
-        return _towers_to_alternates(cached["towers"], current_fc)
+        return _towers_to_alternates(cached["towers"], current_fc, limit)
 
     location = merged.get('location', {}) or {}
     rx = location.get('rx', {}) or {}
@@ -97,7 +88,7 @@ def _fetch_alternate_towers(merged, current_fc):
     try:
         resp = http_requests.get(
             f"{TOWER_FINDER_URL}/api/towers",
-            params={"lat": lat, "lon": lon, "limit": TOWER_LOOKUP_LIMIT},
+            params={"lat": lat, "lon": lon, "limit": limit + 1},
             timeout=15,
         )
         resp.raise_for_status()
@@ -106,81 +97,7 @@ def _fetch_alternate_towers(merged, current_fc):
         app.logger.warning(f"Auto-calibrate tower lookup failed: {e}")
         return []
 
-    return _towers_to_alternates(towers, current_fc)
-
-
-def _towers_in_use():
-    """Ask the other nodes which towers they use. Returns (in_use, unchecked).
-
-    in_use: [{"fc", "node"}]. unchecked: [{"node", "reason", "tower"}], where
-    reason is "last_known" (no answer, so its last known tower is in in_use),
-    "no_answer" or "not_reported" (an older version).
-    See docs/features/auto-calibrate.md#towers-in-use-by-other-nodes.
-    """
-    from app import peers, read_node_id
-
-    in_use, unchecked = [], []
-    for peer in peers.ask_peers():
-        body = peer["healthz"] or {}
-        if body.get("node_id") == read_node_id():
-            continue  # this node, under an advertisement it did not recognise
-
-        tower = body.get("tower")
-        if tower is None:
-            # An answer with a null tower is a node that has not chosen one.
-            if not peer["answered"] or "tower" not in body:
-                unchecked.append({
-                    "node": peer["name"], "tower": None,
-                    "reason": "not_reported" if peer["answered"] else "no_answer"})
-            continue
-        try:
-            fc = int(tower["fc"])
-        except (KeyError, TypeError, ValueError, OverflowError):
-            unchecked.append({"node": peer["name"], "tower": None,
-                              "reason": "not_reported"})
-            continue
-        in_use.append({"fc": fc, "node": peer["name"]})
-        if not peer["answered"]:
-            unchecked.append({"node": peer["name"], "reason": "last_known",
-                              "tower": {"fc": fc, "name": tower.get("name")}})
-    return in_use, unchecked
-
-
-def _nodes_using(fc, in_use):
-    return [tower["node"] for tower in in_use if _same_tower(fc, tower["fc"])]
-
-
-def _choose_towers(current, alternates, in_use):
-    """The towers to try, leaving out those in use by another node.
-
-    Returns (towers, skipped, kept). kept is the current tower's entry when it
-    is shared but nothing free can replace it, else None. When the current
-    tower is shared and is replaced, towers does not contain it.
-    See docs/features/auto-calibrate.md#towers-in-use-by-other-nodes.
-    """
-    current_users = _nodes_using(current["fc"], in_use)
-    if current_users:
-        # Leaving the current tower must move location.tx along with fc.
-        alternates = [tower for tower in alternates if tower["tx"]]
-
-    free, skipped = [], []
-    for tower in alternates:
-        if len(free) >= MAX_TOWERS - 1:
-            break
-        users = _nodes_using(tower["fc"], in_use)
-        if users:
-            skipped.append({"name": tower["name"], "fc": tower["fc"],
-                            "nodes": users, "current": False})
-        else:
-            free.append(tower)
-
-    if not current_users:
-        return [current, *free], skipped, None
-    shared = {"name": current["name"], "fc": current["fc"],
-              "nodes": current_users, "current": True}
-    if not free:
-        return [current], skipped, shared
-    return free, [shared, *skipped], None
+    return _towers_to_alternates(towers, current_fc, limit)
 
 
 @bp.route("/start", methods=["POST"])
@@ -240,9 +157,12 @@ def start():
     }
 
     tx_name = ((merged.get('location', {}) or {}).get('tx', {}) or {}).get('name')
-    current = {"name": tx_name or "Current tower", "fc": int(fc)}
+    towers = [{"name": tx_name or "Current tower", "fc": int(fc)}]
 
     body = request.get_json(silent=True) or {}
+    if body.get("scope") != "current_tower":
+        towers.extend(_fetch_alternate_towers(merged, int(fc), MAX_TOWERS - 1))
+
     mode = body.get("mode", MODE_TRACK)
     if mode not in VALID_MODES:
         return jsonify({"success": False, "error": f"Invalid mode: {mode}"}), 400
@@ -257,21 +177,12 @@ def start():
     # docs/features/auto-calibrate.md#entry-points-and-run-shapes.
     skip_confirmation = bool(body.get("skip_confirmation"))
 
-    towers, tower_check = [current], None
-    if body.get("scope") != "current_tower":
-        in_use, unchecked = _towers_in_use()
-        towers, skipped, kept = _choose_towers(
-            current, _fetch_alternate_towers(merged, int(fc)), in_use)
-        tower_check = {"skipped": skipped, "kept": kept, "unchecked": unchecked}
-
     if not device_state.acquire_calibration_lock():
         return jsonify({"success": False,
                         "error": "Auto-calibration already in progress"}), 409
 
     started, error = calibrator.start(towers, original, mode=mode,
-                                      skip_confirmation=skip_confirmation,
-                                      leaving_current=current not in towers,
-                                      tower_check=tower_check)
+                                      skip_confirmation=skip_confirmation)
     if not started:
         device_state.release_calibration_lock()
         return jsonify({"success": False, "error": error}), 409

@@ -183,10 +183,6 @@ class Calibrator:
             # Lets consumers tell "never looked for a track" from "looked and
             # found nothing".
             "skip_confirmation": False,
-            # What the caller found out about other nodes' towers. Reported,
-            # never read here. See
-            # docs/features/auto-calibrate.md#towers-in-use-by-other-nodes.
-            "tower_check": None,
             "error": None,
             "original": None,
             # Only set when the preflight had to recover the device.
@@ -210,8 +206,7 @@ class Calibrator:
         return status
 
     def start(self, towers, original, budget_seconds=TOTAL_BUDGET_SECONDS,
-              dwell_seconds=None, mode=MODE_TRACK, skip_confirmation=False,
-              leaving_current=False, tower_check=None):
+              dwell_seconds=None, mode=MODE_TRACK, skip_confirmation=False):
         """Start a run. Returns (started, error).
 
         towers: list of {"name": str, "fc": int Hz, "tx": dict | None}, tried
@@ -226,11 +221,6 @@ class Calibrator:
         for a track. Still watches for overload, and is deliberately not
         dwell_seconds=0 (that reports skipped_no_time). See
         docs/features/auto-calibrate.md#skip-confirmation-and-the-soak.
-        leaving_current: the configured tower is not in towers because another
-        node uses it. The no-track fallback is then the first tower whose
-        settings held, or the original tuning if none did, instead of
-        towers[0] whatever happened there.
-        tower_check: carried through to status untouched, for the UI.
         mode: MODE_TRACK or MODE_ADSB. The caller must check
         truth.adsb.enabled before using MODE_ADSB; this class has no config.
         """
@@ -251,7 +241,6 @@ class Calibrator:
                 "state": "running",
                 "mode": mode,
                 "skip_confirmation": bool(skip_confirmation),
-                "tower_check": copy.deepcopy(tower_check),
                 "started_at": _utcnow(),
                 "original": dict(original),
                 "_started_monotonic": time.monotonic(),
@@ -266,7 +255,7 @@ class Calibrator:
         self._thread = threading.Thread(
             target=self._run, args=(list(towers), dict(original),
                                     budget_seconds, dwell_seconds, mode,
-                                    bool(skip_confirmation), leaving_current),
+                                    bool(skip_confirmation)),
             daemon=True)
         self._thread.start()
         return True, None
@@ -1066,40 +1055,29 @@ class Calibrator:
             current.update(kwargs)
             self._status["current"] = current
 
-    def _settings_held(self, tower_entry):
-        """Did this tower take its settings and keep them to the end of its
-        watch? Asks the device again: a mid-dwell backoff can fail to apply."""
-        if tower_entry["outcome"] not in ("no_confirmed_track", "tuned"):
-            return False
-        _, tuning_error = self._verify_applied(
-            tower_entry["fc"], tower_entry["final_gain_a"],
-            tower_entry["final_gain_b"], tower_entry["final_lna_state"])
-        return tuning_error is None
-
-    def _apply_fallback(self, index, tower, gain_a, gain_b, lna_state):
-        """No-track outcome: leave blah2 on this tower at its own resolved
-        (proven not to overload) tuning instead of the original, and record
-        it as status["fallback"]. Best-effort. See
+    def _apply_top_tower_fallback(self, top_tower, top_fc, gain_a, gain_b, lna_state):
+        """No-track outcome: leave blah2 on the top-ranked tower at its own
+        resolved (proven not to overload) tuning instead of the original,
+        and record it as status["fallback"]. Best-effort. See
         docs/features/auto-calibrate.md#end-of-run-restore-or-fallback.
         """
-        fc = int(tower["fc"])
         self._update(phase="restoring")
         # Recorded before the retune and kept even if it fails: it is what
         # /calibrate/apply persists, and persisting is what makes it stick.
         self._update(fallback={
-            "tower_name": tower.get("name"),
-            "fc": fc,
+            "tower_name": top_tower.get("name"),
+            "fc": top_fc,
             # Alternates only (routes/calibrate._towers_to_alternates). fc and
             # tx must be persisted together.
-            "tx": tower.get("tx"),
+            "tx": top_tower.get("tx"),
             "gain_a": gain_a,
             "gain_b": gain_b,
             "lna_state": lna_state,
         })
         try:
-            self._apply(fc, gain_a, gain_b, lna_state, ignore_cancel=True)
-            self._set_current(tower_index=index, tower_name=tower.get("name"),
-                              fc=fc, gain_a=gain_a, gain_b=gain_b,
+            self._apply(top_fc, gain_a, gain_b, lna_state, ignore_cancel=True)
+            self._set_current(tower_index=0, tower_name=top_tower.get("name"),
+                              fc=top_fc, gain_a=gain_a, gain_b=gain_b,
                               lna_state=lna_state)
         except Exception:
             pass
@@ -1107,17 +1085,16 @@ class Calibrator:
     # ── Run loop ───────────────────────────────────────────────
 
     def _run(self, towers, original, budget_seconds, dwell_seconds, mode,
-             skip_confirmation=False, leaving_current=False):
+             skip_confirmation=False):
         # Must happen before the first retune (see _seed_last_applied_fc).
         self._seed_last_applied_fc(original["fc"])
         result = None
         error = None
         state = "failed"
         no_track_fallback_applied = False
-        # (index, tower, gain_a, gain_b, lna_state) for the no-track fallback:
-        # towers[0]'s resolved (final) tuning or, when leaving_current, that of
-        # the first tower whose settings held. None until there is one.
-        fallback_point = None
+        # towers[0]'s resolved (final) tuning, for the no-track fallback.
+        # None unless tower 0 is reached.
+        top_tower_resolved = None
 
         try:
             # Deliberately before the budget clock starts, so a ~90s recovery
@@ -1171,8 +1148,8 @@ class Calibrator:
                     tower_entry["final_gain_a"] = gain_a
                     tower_entry["final_gain_b"] = gain_b
                     tower_entry["final_lna_state"] = lna_state
-                    if index == 0 and not leaving_current:
-                        fallback_point = (index, tower, gain_a, gain_b, lna_state)
+                    if index == 0:
+                        top_tower_resolved = (gain_a, gain_b, lna_state)
                     self._set_current(gain_a=gain_a, gain_b=gain_b, lna_state=lna_state)
 
                     # Never dwell on tuning the device did not take.
@@ -1228,14 +1205,10 @@ class Calibrator:
                         tower_entry["device_error"] = True
                     # Re-read final_* after any mid-dwell backoff, so the
                     # fallback never restores a tuning abandoned for overload.
-                    if leaving_current:
-                        usable = fallback_point is None and self._settings_held(tower_entry)
-                    else:
-                        usable = index == 0 and tower_entry.get("final_lna_state") is not None
-                    if usable:
-                        fallback_point = (index, tower, tower_entry["final_gain_a"],
-                                          tower_entry["final_gain_b"],
-                                          tower_entry["final_lna_state"])
+                    if index == 0 and tower_entry.get("final_lna_state") is not None:
+                        top_tower_resolved = (tower_entry["final_gain_a"],
+                                              tower_entry["final_gain_b"],
+                                              tower_entry["final_lna_state"])
                     self._append_history(tower_entry)
                     self._update_progress(towers_tried=index + 1)
 
@@ -1267,14 +1240,13 @@ class Calibrator:
                 # A late cancel must still restore original, not fall back.
                 self._check_cancel()
 
-                if fallback_point is not None:
-                    self._apply_fallback(*fallback_point)
+                if towers and top_tower_resolved is not None:
+                    top_tower = towers[0]
+                    top_fc = int(top_tower["fc"])
+                    gain_a, gain_b, lna_state = top_tower_resolved
+                    self._apply_top_tower_fallback(top_tower, top_fc, gain_a, gain_b, lna_state)
                     no_track_fallback_applied = True
-                elif leaving_current:
-                    error = ("No confirmed track found, and the settings did not "
-                             "hold on any tower that is free. This node is back "
-                             "on its original tower.")
-                # Without a fallback point, restore original below.
+                # else: tower 0 never resolved; restore original below.
 
         except _Cancelled:
             state = "cancelled"
@@ -1293,13 +1265,6 @@ class Calibrator:
         # docs/features/auto-calibrate.md#end-of-run-restore-or-fallback.
         with self._lock:
             restarted = bool((self._status.get("preflight") or {}).get("restarted"))
-        if restarted and leaving_current:
-            # No tower in this run was the configured one, so without this the
-            # radio would stay on a tower that is not in config. The safe
-            # corner is what the recovery wrote to user.yml.
-            original = {"fc": original["fc"], "gain_a": GAIN_REDUCTION_MAX,
-                        "gain_b": GAIN_REDUCTION_MAX, "lna_state": LNA_STATE_MAX}
-            restarted = False
         if state != "done" and not no_track_fallback_applied and not restarted:
             self._update(phase="restoring")
             try:
