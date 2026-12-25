@@ -370,7 +370,8 @@ def test_asking_prefers_a_fresh_answer_over_the_last_one(monkeypatch):
 
 
 def test_a_silent_peer_keeps_its_last_answer_even_once_hidden(monkeypatch):
-    """A node that is rebooting has left the fleet bar, not its tower."""
+    """A frozen node, or one whose web service stopped: still advertised, so
+    hidden from the fleet bar but not removed."""
     body = {"tower": {"fc": 503000000}}
     monkeypatch.setattr(PeerDirectory, "_probe_peer",
                         staticmethod(lambda a: (True, body)))
@@ -385,6 +386,51 @@ def test_a_silent_peer_keeps_its_last_answer_even_once_hidden(monkeypatch):
     assert d.peers() == []
     [peer] = d.ask_peers()
     assert peer["healthz"] == body and peer["answered"] is False
+
+
+def removed_peer(monkeypatch, body):
+    """A directory whose one peer answered, then announced it was leaving, as
+    a clean reboot does."""
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: (True, body)))
+    d = directory()
+    d._apply(resolve("ret1", "192.0.2.10"))
+    d._probe_once()
+    d._apply({"event": "remove", "interface": "eth0", "protocol": "IPv4",
+              "name": "ret1"})
+    assert d.peers() == []
+    return d
+
+
+def test_a_removed_peer_keeps_its_last_answer(monkeypatch):
+    body = {"tower": {"fc": 503000000}}
+    d = removed_peer(monkeypatch, body)
+    [peer] = d.ask_peers()
+    assert peer["healthz"] == body and peer["answered"] is False
+
+
+def test_a_removed_peer_is_forgotten_in_time(monkeypatch):
+    d = removed_peer(monkeypatch, {"tower": {"fc": 503000000}})
+    monkeypatch.setattr(mdns_peers, "REMEMBER_REMOVED_SECONDS", -1)
+    assert d.ask_peers() == []
+
+
+def test_a_peer_back_from_a_reboot_keeps_its_answer_until_its_gui_is_up(monkeypatch):
+    body = {"tower": {"fc": 503000000}}
+    d = removed_peer(monkeypatch, body)
+    d._apply(resolve("ret1", "192.0.2.10"))
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: (False, None)))
+    [peer] = d.ask_peers()
+    assert peer["healthz"] == body and peer["answered"] is False
+    # Only for ask_peers: the Summary card must not show it.
+    assert d.peers()[0]["healthz"] is None
+
+    moved = {"tower": {"fc": 527000000}}
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: (True, moved)))
+    [peer] = d.ask_peers()
+    assert peer["healthz"] == moved and peer["answered"] is True
 
 
 def test_asking_gives_up_on_a_peer_that_hangs(monkeypatch):

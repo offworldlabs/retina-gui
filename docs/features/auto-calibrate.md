@@ -75,14 +75,15 @@ ask nobody (`status.tower_check` is `null`).
 `_towers_in_use` calls `PeerDirectory.ask_peers()`, which requests every known node's `/healthz` at the moment the run
 starts, so a result saved seconds earlier on another node counts
 ([Asking peers on demand](fleet-and-naming.md#asking-peers-on-demand)). This can hold up `/calibrate/start` by
-2 seconds. What each node says:
+2 seconds, during which the calibration lock is already held ([Start guards](#start-guards)).
+What each node says:
 
 | Peer | Treated as | Reported in `tower_check.unchecked` |
 | --- | --- | --- |
 | Answers with a tower | In use | No |
 | Answers with `tower: null` | Using none: it has no location yet | No |
 | Answers without a readable `tower` (an older version) | Using none | `not_reported` |
-| No answer, tower known from an earlier probe | In use, at that tower | `last_known`, with the tower |
+| No answer, or left the network within the last hour (a reboot), tower known from an earlier probe | In use, at that tower | `last_known`, with the tower |
 | No answer and no known tower | Using none | `no_answer` |
 
 "The same tower" means the same frequency, within `SAME_TOWER_HZ` (1 kHz). It is what the calibrator already identifies a
@@ -96,10 +97,12 @@ different channels from one mast are not detected.
 - If the current tower is in use too and a free alternate exists, the current tower is left out and the run is started with
   `leaving_current`, which changes the no-track result ([End of run](#end-of-run-restore-or-fallback)). Only alternates
   with a position count here, because the saved `location.tx` has to move with `fc`.
-- If nothing free can replace it, the node keeps its current tower.
+- If nothing free can replace it, the node keeps its current tower, and `kept.reason` says why: `all_in_use` (there were
+  other towers, all taken), `none_found` (no other suitable tower is known, for example a saved list holding only this
+  one) or `lookup_failed` (the live lookup failed).
 
-`status.tower_check` holds the outcome: `skipped` and `kept` entries are `{name, fc, nodes, current}`, `unchecked` entries
-are `{node, reason, tower}`. `RetinaCalibrate.towerNotes` turns it into sentences, shown in the Configuration page's
+`status.tower_check` holds the outcome: `skipped` and `kept` entries are `{name, fc, nodes, current}`, `kept` also has
+`reason`, and `unchecked` entries are `{node, reason, tower}`. `RetinaCalibrate.towerNotes` turns it into sentences, shown in the Configuration page's
 modal during the run and with its result. The engine only carries it.
 
 Limits:
@@ -580,7 +583,12 @@ silently vanish from `user.yml`.
   who want AGC set it directly in the Capture config.
 - Capture config is incomplete (`fc`, `gainReduction` or `lnaState` missing). A scalar `gainReduction` is expanded to both
   tuners, and values are clamped into range to build `original`.
-- The calibration lock is already held (`device_state.acquire_calibration_lock()`); it is released if `start()` fails.
+- The calibration lock is already held (`device_state.acquire_calibration_lock()`).
+
+The lock is taken as soon as the first checks (`_refusal`) pass, before the other nodes are asked and any live tower
+lookup, because those can take many seconds. With the lock held, an apply, an install or a second run is refused. One that
+started just before the lock was taken is caught by running `_refusal` again after the nodes have been asked, and the config
+is read only then. The lock is released on every exit that does not start a run, including an unexpected error.
 
 `/calibrate/apply` re-checks `can_start_calibration()`, which covers a Mender install, so it needs no separate update guard.
 
@@ -604,7 +612,9 @@ after 1200 s (20 minutes):
   while the lock is live.
 
 Past that point the watchdog would restart the stack underneath a still-running calibration. A MODE_TRACK run's wall time
-is at most the preflight recovery plus the budget: 180 + 60 + 900 = 1140 s, leaving a minute of margin. Raising
+is at most the preflight recovery plus the budget: 180 + 60 + 900 = 1140 s, leaving a minute of margin. Asking the
+other nodes (2 s) and the live tower lookup (normally up to 15 s) come out of that minute, because the lock is already
+held. Raising
 `TOTAL_BUDGET_SECONDS` or either preflight constant spends that margin; going past about 20 minutes means raising both
 timeouts, in both repos, together. (MODE_ADSB has no overall bound, which is one more reason it is not exposed.)
 

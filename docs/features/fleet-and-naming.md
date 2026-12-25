@@ -104,8 +104,15 @@ The probe runs every 20 seconds whether or not anyone has a page open, which is 
 uses it to learn [which towers are taken](auto-calibrate.md#towers-in-use-by-other-nodes), where a probe up to 20 seconds
 old could miss a tower just saved. It waits `PROBE_TIMEOUT_SECONDS` in total, not per node, and that also bounds a slow
 `.local` lookup, which the request's own timeout does not cover. A node that gives no usable answer comes back with its
-last good payload and `answered: false`. Nodes that `peers()` hides for not answering are included, because a node that is
-rebooting still has its tower. It does not change what the prober knows.
+last good payload and `answered: false`. It does not change what the prober knows.
+
+Two kinds of node that `peers()` does not list are included, because each still has its tower:
+
+- **A silent node** (frozen, unplugged, or with its web service stopped) is still in the directory, only hidden.
+- **A node that left** has been deleted from the directory: a clean reboot announces the removal. Its last answer is kept
+  for `REMEMBER_REMOVED_SECONDS` (one hour), for `ask_peers` only. It is not probed while it is gone. When it is advertised
+  again its last answer stands in until its GUI replies. This is in memory, so a GUI restart forgets it, and a node taken
+  away for good holds its tower for up to an hour.
 
 ## Fleet order
 

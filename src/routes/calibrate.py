@@ -78,21 +78,22 @@ def _towers_to_alternates(towers, current_fc):
 
 def _fetch_alternate_towers(merged, current_fc):
     """Every alternate tower, best first, excluding the current one.
+    Returns (alternates, lookup_failed).
 
     Prefers the setup wizard's cached (RF-informed) search, else a live
-    geography lookup. Best-effort: returns [] when neither is available.
+    geography lookup. Best-effort: no alternates when neither is available.
     """
     from app import TOWER_FINDER_URL, app, device_state
 
     cached = device_state.get_towers_cache()
     if cached and cached.get("towers"):
-        return _towers_to_alternates(cached["towers"], current_fc)
+        return _towers_to_alternates(cached["towers"], current_fc), False
 
     location = merged.get('location', {}) or {}
     rx = location.get('rx', {}) or {}
     lat, lon = rx.get('latitude'), rx.get('longitude')
     if lat is None or lon is None:
-        return []
+        return [], False
 
     try:
         resp = http_requests.get(
@@ -104,9 +105,9 @@ def _fetch_alternate_towers(merged, current_fc):
         towers = resp.json().get("towers") or []
     except Exception as e:
         app.logger.warning(f"Auto-calibrate tower lookup failed: {e}")
-        return []
+        return [], True
 
-    return _towers_to_alternates(towers, current_fc)
+    return _towers_to_alternates(towers, current_fc), False
 
 
 def _towers_in_use():
@@ -183,10 +184,13 @@ def _choose_towers(current, alternates, in_use):
     return free, [shared, *skipped], None
 
 
-@bp.route("/start", methods=["POST"])
-def start():
-    """Start an auto-calibration run against the live radar."""
-    from app import apply_service, calibrator, config_mgr, device_state
+def _refusal(holding_lock=False):
+    """The response refusing a run now, or None if one may start.
+
+    holding_lock: the caller has the calibration lock, so it is not a reason.
+    See docs/features/auto-calibrate.md#start-guards.
+    """
+    from app import apply_service, config_mgr, device_state
     from routes.sdr import get_current_mode
 
     if not config_mgr.is_retina_node_installed():
@@ -195,30 +199,81 @@ def start():
         return jsonify({"success": False,
                         "error": "Radar is not running. Switch back to radar mode first"}), 409
 
-    ok, reason = device_state.can_start_calibration()
+    if holding_lock:
+        updating, reason = device_state.is_any_update_in_progress()
+        ok = not updating
+    else:
+        ok, reason = device_state.can_start_calibration()
     if not ok:
         return jsonify({"success": False, "error": reason}), 409
 
     # The other half of ApplyService's guard: no run during an apply's stack
     # restart. The setup wizard waits out only a refusal that carries
-    # apply_running. See docs/features/auto-calibrate.md#start-guards.
+    # apply_running.
     if apply_service.is_running():
         return jsonify({"success": False, "apply_running": True,
                         "error": "A configuration change is still being applied. "
                                  "Wait for it to finish before calibrating"}), 409
+    return None
+
+
+@bp.route("/start", methods=["POST"])
+def start():
+    """Start an auto-calibration run against the live radar."""
+    from app import device_state
+
+    refusal = _refusal()
+    if refusal:
+        return refusal
+
+    body = request.get_json(silent=True) or {}
+    mode = body.get("mode", MODE_TRACK)
+    if mode not in VALID_MODES:
+        return jsonify({"success": False, "error": f"Invalid mode: {mode}"}), 400
+    if mode == MODE_ADSB:
+        # Engine support is complete, but exposing it to users is a separate
+        # decision not yet made. See docs/features/auto-calibrate.md#success-modes.
+        return jsonify({"success": False,
+                        "error": "ADS-B verified mode is not currently available"}), 409
+
+    # Taken before asking the other nodes, so that nothing can change the
+    # stack or its config during the wait. A started run owns it from then on.
+    if not device_state.acquire_calibration_lock():
+        return jsonify({"success": False,
+                        "error": "Auto-calibration already in progress"}), 409
+    started = False
+    try:
+        started, response = _start_holding_lock(body, mode)
+        return response
+    finally:
+        if not started:
+            device_state.release_calibration_lock()
+
+
+def _start_holding_lock(body, mode):
+    """The rest of start(). Returns (started, response)."""
+    from app import calibrator, config_mgr
+
+    all_towers = body.get("scope") != "current_tower"
+    if all_towers:
+        in_use, unchecked = _towers_in_use()
+        # An apply can have started between the first check and the lock.
+        refusal = _refusal(holding_lock=True)
+        if refusal:
+            return False, refusal
 
     merged = config_mgr.load_merged_config()
     capture = merged.get('capture', {}) or {}
     device = capture.get('device', {}) or {}
 
     if device.get('bandwidthNumber') in AGC_BANDWIDTHS:
-        return jsonify({
+        return False, (jsonify({
             "success": False,
             "error": "Hardware AGC is enabled (AGC Bandwidth setting). "
                      "Auto-calibrate tunes gain manually and cannot run with "
                      "AGC active. Set AGC Bandwidth to 0 in the Capture "
                      "config first.",
-        }), 409
+        }), 409)
 
     fc = capture.get('fc')
     gain_reduction = device.get('gainReduction')
@@ -226,8 +281,9 @@ def start():
         gain_reduction = [gain_reduction, gain_reduction]
     lna_state = device.get('lnaState')
     if fc is None or gain_reduction[0] is None or lna_state is None:
-        return jsonify({"success": False,
-                        "error": "Capture config is incomplete. Finish setup first"}), 409
+        return False, (jsonify({
+            "success": False,
+            "error": "Capture config is incomplete. Finish setup first"}), 409)
 
     def clamp(value, lo, hi):
         return max(lo, min(hi, int(value)))
@@ -242,43 +298,30 @@ def start():
     tx_name = ((merged.get('location', {}) or {}).get('tx', {}) or {}).get('name')
     current = {"name": tx_name or "Current tower", "fc": int(fc)}
 
-    body = request.get_json(silent=True) or {}
-    mode = body.get("mode", MODE_TRACK)
-    if mode not in VALID_MODES:
-        return jsonify({"success": False, "error": f"Invalid mode: {mode}"}), 400
-    if mode == MODE_ADSB:
-        # Engine support is complete, but exposing it to users is a separate
-        # decision not yet made. See docs/features/auto-calibrate.md#success-modes.
-        return jsonify({"success": False,
-                        "error": "ADS-B verified mode is not currently available"}), 409
-
     # Opt-in per request (static/calibrate.js's QUICK_RUN). Independent of
     # scope: how many towers vs whether to confirm. See
     # docs/features/auto-calibrate.md#entry-points-and-run-shapes.
     skip_confirmation = bool(body.get("skip_confirmation"))
 
     towers, tower_check = [current], None
-    if body.get("scope") != "current_tower":
-        in_use, unchecked = _towers_in_use()
-        towers, skipped, kept = _choose_towers(
-            current, _fetch_alternate_towers(merged, int(fc)), in_use)
+    if all_towers:
+        alternates, lookup_failed = _fetch_alternate_towers(merged, int(fc))
+        towers, skipped, kept = _choose_towers(current, alternates, in_use)
+        if kept:
+            kept["reason"] = ("lookup_failed" if lookup_failed
+                              else "all_in_use" if skipped else "none_found")
         tower_check = {"skipped": skipped, "kept": kept, "unchecked": unchecked}
-
-    if not device_state.acquire_calibration_lock():
-        return jsonify({"success": False,
-                        "error": "Auto-calibration already in progress"}), 409
 
     started, error = calibrator.start(towers, original, mode=mode,
                                       skip_confirmation=skip_confirmation,
                                       leaving_current=current not in towers,
                                       tower_check=tower_check)
     if not started:
-        device_state.release_calibration_lock()
-        return jsonify({"success": False, "error": error}), 409
+        return False, (jsonify({"success": False, "error": error}), 409)
 
-    return jsonify({"success": True, "mode": mode,
-                    "skip_confirmation": skip_confirmation,
-                    "towers": [tower["name"] for tower in towers]})
+    return True, jsonify({"success": True, "mode": mode,
+                          "skip_confirmation": skip_confirmation,
+                          "towers": [tower["name"] for tower in towers]})
 
 
 @bp.route("/status", methods=["GET"])

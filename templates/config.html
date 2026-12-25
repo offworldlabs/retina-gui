@@ -2302,6 +2302,9 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
         // posts the same object, and the two must stay the same run.
         var body = pendingQuick ? CAL.QUICK_RUN : { mode: mode };
         showRunning();
+        // Not until the run exists: starting it clears any earlier cancel, and
+        // a node that does not answer holds this request up.
+        cancelBtn.style.display = 'none';
         fetch('/calibrate/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
@@ -2316,6 +2319,7 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
                 errorEl.textContent = res.data.error || 'Unknown error';
                 return;
             }
+            cancelBtn.style.display = '';
             poll();
         })
         .catch(function() {

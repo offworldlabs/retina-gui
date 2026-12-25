@@ -95,6 +95,13 @@ window.RetinaCalibrate = (function() {
         return lead + lines.join('');
     }
 
+    // Why a node stayed on a tower another node uses (tower_check.kept.reason).
+    var KEPT_BECAUSE = {
+        all_in_use: 'every other suitable tower is in use too',
+        none_found: 'no other suitable tower is known for this node',
+        lookup_failed: 'the search for other towers failed'
+    };
+
     // Which towers a full run left out because another node uses them, and
     // which nodes could not be asked, as HTML lines, or '' for nothing to say.
     // See docs/features/auto-calibrate.md#towers-in-use-by-other-nodes.
@@ -114,7 +121,8 @@ window.RetinaCalibrate = (function() {
         });
         if (check.kept) {
             lines.push(named(check.kept) + ' is also used by ' + nodes(check.kept)
-                + ', but no other suitable tower is free, so this node stays on it.');
+                + ', but ' + (KEPT_BECAUSE[check.kept.reason] || KEPT_BECAUSE.none_found)
+                + ', so this node stays on it.');
         }
         check.unchecked.forEach(function(peer) {
             var node = escapeHtml(peer.node);

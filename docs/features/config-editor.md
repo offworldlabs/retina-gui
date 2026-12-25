@@ -641,6 +641,9 @@ Vocabulary and interpretation shared with the wizard (phase labels, `diagnose`, 
   device tolerates, and the radar is running on it, but only until the next restart unless it is
   written to config. The modal saves it automatically, just as for a confirmed result. This is
   separate from "Closest attempt", which is informational and may name a different tower.
+- **Cancel appears once the run exists.** While `/calibrate/start` is in flight, which a node that
+  does not answer can stretch to seconds, there is no Cancel button. A cancel sent then would be lost,
+  because starting a run clears the cancel flag.
 - **Other nodes' towers.** `towerNotes(status)` lists the towers an Auto-Calibrate left out because
   another node uses them, and the nodes that could not be checked, during the run and with its
   result. See

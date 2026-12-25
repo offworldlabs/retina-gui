@@ -16,6 +16,8 @@ sidecar's RESET wiping accumulated state between candidate towers.
 import copy
 import json
 import os
+import shutil
+import subprocess
 import time
 from datetime import datetime, timedelta
 from unittest.mock import patch
@@ -2572,7 +2574,74 @@ class TestTowersInUseByOtherNodes:
         assert self._mhz(towers) == [503.0]
         assert kwargs["leaving_current"] is False
         assert kwargs["tower_check"]["kept"]["nodes"] == ["test-node-2"]
+        assert kwargs["tower_check"]["kept"]["reason"] == "all_in_use"
         assert [t["nodes"] for t in kwargs["tower_check"]["skipped"]] == [["test-node-3"]]
+
+    def test_no_other_tower_known_is_not_called_in_use(self, run):
+        _, kwargs = run([peer_answer(tower={"fc": self.OWN, "name": None})],
+                        cached_mhz=(503.0,))
+        assert kwargs["tower_check"]["kept"]["reason"] == "none_found"
+
+    def test_a_failed_lookup_is_not_called_in_use(self, run):
+        with patch("routes.calibrate.http_requests.get", side_effect=OSError("down")):
+            _, kwargs = run([peer_answer(tower={"fc": self.OWN, "name": None})],
+                            cached_mhz=())
+        assert kwargs["tower_check"]["kept"]["reason"] == "lookup_failed"
+
+    def _start_while_asking(self, app_client, monkeypatch, during):
+        """Post a full start, calling `during` while the peers are asked."""
+        import app as app_module
+
+        class SlowPeers(FakePeerAnswers):
+            def ask_peers(self):
+                during(app_module)
+                return []
+        monkeypatch.setattr(app_module, "peers", SlowPeers())
+        with patch.object(app_module.calibrator, "start",
+                          return_value=(True, None)) as mock_start:
+            resp = app_client.post("/calibrate/start", json={})
+        locked = app_module.device_state.is_calibration_locked()[0]
+        app_module.device_state.release_calibration_lock()
+        return resp, mock_start, locked
+
+    def test_an_apply_that_began_first_is_seen_after_the_wait(self, app_client, monkeypatch):
+        resp, mock_start, locked = self._start_while_asking(
+            app_client, monkeypatch,
+            lambda app: monkeypatch.setattr(app.apply_service, "is_running", lambda: True))
+        assert resp.status_code == 409 and resp.get_json()["apply_running"] is True
+        mock_start.assert_not_called()
+        assert not locked
+
+    def test_an_apply_cannot_begin_during_the_wait(self, app_client, monkeypatch):
+        from apply_service import ConfigChangeRefused
+
+        def apply(app):
+            with pytest.raises(ConfigChangeRefused):
+                app.apply_service.request()
+        resp, _, locked = self._start_while_asking(app_client, monkeypatch, apply)
+        assert resp.status_code == 200
+        assert locked
+
+    def test_the_config_is_read_after_the_wait(self, app_client, config_files, monkeypatch):
+        def retune(app):
+            merged = app.config_mgr.load_merged_config()
+            merged["capture"]["fc"] = 527_000_000
+            with open(config_files[1], "w") as f:
+                yaml.safe_dump(merged, f)
+        import app as app_module
+        app_module.device_state.save_towers_cache(37.0, -122.0, [
+            {"callsign": "KNEW-TV", "frequency_mhz": 509.0}])
+        _, mock_start, _ = self._start_while_asking(app_client, monkeypatch, retune)
+        assert mock_start.call_args.args[1]["fc"] == 527_000_000
+
+    def test_the_lock_is_released_when_asking_fails(self, app_client, monkeypatch):
+        import app as app_module
+
+        def fail(app):
+            raise RuntimeError("boom")
+        with pytest.raises(RuntimeError):
+            self._start_while_asking(app_client, monkeypatch, fail)
+        assert not app_module.device_state.is_calibration_locked()[0]
 
     def test_an_offline_peer_counts_at_its_last_known_tower(self, run):
         tower = {"fc": self.OWN, "name": "KTST-TV"}
@@ -2702,6 +2771,73 @@ class TestSharedCalibrateDriver:
         for dupe in ('var OUTCOME_TEXT', 'function diagnose(', 'function mhz(',
                      'function updateWarning('):
             assert dupe not in cfg, f"{dupe} is defined again in config.html"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node to run the page's JS")
+class TestTowerNotes:
+    """RetinaCalibrate.towerNotes, run in Node: what the owner is told about
+    other nodes' towers."""
+
+    # escapeHtml goes through a DOM element; this one escapes as innerHTML does.
+    DOM = """
+        globalThis.window = {};
+        globalThis.document = {createElement: () => ({
+            set textContent(v) { this.innerHTML = String(v).replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;').replace(/>/g, '&gt;'); }})};
+    """
+
+    def _notes(self, skipped=(), kept=None, unchecked=()):
+        with open(os.path.join(REPO_ROOT, "static", "calibrate.js")) as f:
+            module = f.read()
+        check = {"skipped": list(skipped), "kept": kept, "unchecked": list(unchecked)}
+        script = (f"{self.DOM}\n{module}\nprocess.stdout.write("
+                  f"window.RetinaCalibrate.towerNotes({json.dumps({'tower_check': check})}))")
+        done = subprocess.run(["node", "-e", script], capture_output=True,
+                              text=True, timeout=30)
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    @staticmethod
+    def _tower(**extra):
+        return {"name": "KTST-TV", "fc": 503_000_000, "nodes": ["test-node-2"],
+                "current": False, **extra}
+
+    def test_nothing_to_say(self):
+        assert self._notes() == ""
+
+    def test_a_skipped_tower_names_who_uses_it(self):
+        assert "Skipped KTST-TV (503.0 MHz): used by test-node-2." in self._notes(
+            skipped=[self._tower()])
+        assert "the tower this node was on" in self._notes(
+            skipped=[self._tower(current=True)])
+
+    @pytest.mark.parametrize("reason, words", [
+        ("all_in_use", "every other suitable tower is in use too"),
+        ("none_found", "no other suitable tower is known"),
+        ("lookup_failed", "the search for other towers failed")])
+    def test_staying_put_gives_the_real_reason(self, reason, words):
+        notes = self._notes(kept=self._tower(current=True, reason=reason))
+        assert words in notes and "stays on it" in notes
+
+    def test_unchecked_nodes_are_named(self):
+        notes = self._notes(unchecked=[
+            {"node": "test-node-2", "reason": "last_known",
+             "tower": {"fc": 503_000_000, "name": None}},
+            {"node": "test-node-3", "reason": "no_answer", "tower": None},
+            {"node": "test-node-4", "reason": "not_reported", "tower": None}])
+        assert "test-node-2 did not answer, so its last known tower, 503.0 MHz" in notes
+        assert "check test-node-3: it did not answer" in notes
+        assert "check test-node-4" in notes and "older version" in notes
+
+    def test_names_from_the_network_are_escaped(self):
+        """Every one of these comes from another device or a saved list."""
+        bad = "<img src=x>"
+        tower = self._tower(name=bad, nodes=[bad], reason="all_in_use")
+        notes = self._notes(skipped=[tower], kept=tower, unchecked=[
+            {"node": bad, "reason": reason, "tower": {"fc": 1, "name": bad}}
+            for reason in ("last_known", "no_answer", "not_reported")])
+        assert "<img" not in notes
+        assert notes.count("&lt;img") == 8
 
 
 class TestQuickCalibrateEntryPoint:
