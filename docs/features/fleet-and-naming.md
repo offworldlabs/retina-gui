@@ -6,7 +6,7 @@ Every owl node on a LAN finds the others over mDNS (DNS-SD), and every page reti
 
 | File | Role |
 | --- | --- |
-| [mdns_peers.py](../../src/mdns_peers.py) | `PeerDirectory`: runs `avahi-browse`, parses its output, probes each peer's `/healthz`, and holds the live peer list. Also `sort_key`, the fleet order. |
+| [mdns_peers.py](../../src/mdns_peers.py) | `PeerDirectory`: runs `avahi-browse`, parses its output, probes each peer's `/healthz` (on a timer, and on demand through `ask_peers`), and holds the live peer list. Also `sort_key`, the fleet order. |
 | [routes/fleet.py](../../src/routes/fleet.py) | `/summary`, `/api/fleet/peers` and `/healthz`. Builds the banner tabs (`banner_nodes`) and Summary cards (`card_view`, `telemetry_view`). |
 | [node_name.py](../../src/node_name.py) | `NodeName`: reads, validates and writes the friendly name, then asks owl-os to re-advertise it. |
 | [templates/_fleet_bar.html](../../templates/_fleet_bar.html) | The `fleet_bar` macro: brand block, Summary tab, one tab per node, the outbound link. |
@@ -90,6 +90,15 @@ Rules in `_probe_once` and `_probe_peer`:
 
 The probe runs every 20 seconds whether or not anyone has a page open, which is why the Summary page costs nothing extra: it reads the body that used to be thrown away.
 
+### Asking peers on demand
+
+`ask_peers` requests `/healthz` from every other known node at once and returns each one's answer. A full Auto-Calibrate
+uses it to learn [which towers are taken](auto-calibrate.md#towers-in-use-by-other-nodes), where a probe up to 20 seconds
+old could miss a tower just saved. It waits `PROBE_TIMEOUT_SECONDS` in total, not per node, and that also bounds a slow
+`.local` lookup, which the request's own timeout does not cover. A node that gives no usable answer comes back with its
+last good payload and `answered: false`. Nodes that `peers()` hides for not answering are included, because a node that is
+rebooting still has its tower. It does not change what the prober knows.
+
 ## Fleet order
 
 `sort_key` orders the fleet by `node_id` alone, and every place that lists nodes (`PeerDirectory.peers`, `discovered_nodes`) sorts with it. The point is that every node agrees. Each node draws the banner for itself, so an order that depends on where you are standing gives the operator a different row of tabs on every box. That is what happened while each node sorted itself to the front, and it makes a tab move under the cursor as you click through the fleet.
@@ -158,11 +167,13 @@ Each resource card shows its host underneath the name. `_resource` derives the h
 
 ## The healthz endpoint
 
-`/healthz` is what other nodes probe. It returns `{"ok": true, "node_id": ..., "telemetry": ...}`.
+`/healthz` is what other nodes probe. It returns `{"ok": true, "node_id": ..., "telemetry": ..., "tower": ...}`.
 
 It is deliberately trivial and dependency-free. It answers "is there a retina-gui serving on this address", which is the only question a peer needs to ask, not whether the radar is healthy (that is what the node's own page is for). Anything heavier would make a busy node look absent to its peers.
 
 `telemetry` rides along because this probe is the only regular contact between nodes, and a card on another node's Summary page has no other way to learn an identifier that lives on this node's disk. It stays within the same rule: `telemetry_payload` does local file reads only, nothing over a socket. A blah2 call here to report the radar would break the rule, which is why the radar is not included.
+
+`tower` is `{"fc": <Hz>, "name": ...}`, the tower this node is configured for, so that another node's Auto-Calibrate can [leave it out](auto-calibrate.md#towers-in-use-by-other-nodes). `tower_payload` reads `user.yml` before `config.yml`, because a tower just saved is not in `config.yml` until the merge has run. It is null when no receiver location is set: the frequency is then only the shipped default and would look like a real choice. Nodes on older versions leave the field out, which is not the same as null.
 
 `/summary`, `/api/fleet/*` and `/healthz` are exempt from the calibration redirect in `app.py`, so a calibrating node still looks present to its peers.
 

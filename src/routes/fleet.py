@@ -159,6 +159,42 @@ def telemetry_payload():
     }
 
 
+def tower_payload():
+    """The tower this node is configured for, as {"fc": Hz, "name"}, or None
+    with no receiver location set (its fc is then only the shipped default).
+
+    user.yml first: a tower just saved is not in config.yml until the merge
+    has run. Local file reads only, like telemetry_payload.
+    See docs/features/fleet-and-naming.md#the-healthz-endpoint.
+    """
+    from app import app, config_mgr
+
+    configs = []
+    for load in (config_mgr.load_user_config, config_mgr.load_merged_config):
+        try:
+            configs.append(load())
+        except Exception as e:
+            app.logger.warning(f"/healthz could not read a config file: {e}")
+
+    def setting(*path):
+        for value in configs:
+            for key in path:
+                value = value.get(key) if isinstance(value, dict) else None
+            if value is not None:
+                return value
+        return None
+
+    if (setting("location", "rx", "latitude") is None
+            or setting("location", "rx", "longitude") is None):
+        return None
+    try:
+        fc = int(setting("capture", "fc"))
+    except (TypeError, ValueError):
+        return None
+    name = setting("location", "tx", "name")
+    return {"fc": fc, "name": str(name) if name else None}
+
+
 def _in_words(state):
     """`awaiting_config` as `Awaiting config`.
 
@@ -260,4 +296,5 @@ def healthz():
         "ok": True,
         "node_id": read_node_id(),
         "telemetry": telemetry_payload(),
+        "tower": tower_payload(),
     })

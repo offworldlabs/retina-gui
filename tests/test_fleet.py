@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from routes.fleet import RESOURCES, banner_nodes, node_url, peer_view
 
@@ -499,6 +500,54 @@ def test_healthz_says_null_when_telemetry_is_absent(app_client, telemetry):
     telemetry(None)
     assert app_client.get("/healthz").get_json()["telemetry"] is None
 
+
+
+def edit_yaml(path, mutate):
+    with open(path) as f:
+        config = yaml.safe_load(f)
+    mutate(config)
+    with open(path, "w") as f:
+        yaml.safe_dump(config, f)
+
+
+def test_healthz_carries_this_nodes_tower(app_client, config_files):
+    """How another node's Auto-Calibrate learns which tower is taken."""
+    _, merged_path = config_files
+    edit_yaml(merged_path, lambda c: c["capture"].update(fc=527000000))
+    user_path, _ = config_files
+    edit_yaml(user_path, lambda c: c["location"]["tx"].update(name="KTST-TV"))
+    assert app_client.get("/healthz").get_json()["tower"] == {
+        "fc": 527000000, "name": "KTST-TV"}
+
+
+def test_healthz_reports_a_just_saved_tower_before_the_merge(app_client, config_files):
+    user_path, _ = config_files
+
+    def save(config):
+        config["capture"] = {"fc": 527000000}
+        config["location"]["tx"]["name"] = "KNEW-TV"
+    edit_yaml(user_path, save)
+    assert app_client.get("/healthz").get_json()["tower"] == {
+        "fc": 527000000, "name": "KNEW-TV"}
+
+
+def test_healthz_reports_no_tower_without_a_location(app_client, config_files):
+    """The shipped default fc would otherwise look like a tower in use.
+    user.yml starts as a copy of the defaults, so its location is null."""
+    for path in config_files:
+        edit_yaml(path, lambda c: c["location"].update(
+            rx={"latitude": None, "longitude": None}))
+    assert app_client.get("/healthz").get_json()["tower"] is None
+
+
+def test_healthz_survives_a_broken_user_config(app_client, config_files):
+    """Falls back to config.yml: a 500 here would lose the telemetry too."""
+    user_path, _ = config_files
+    with open(user_path, "w") as f:
+        f.write("capture: [unclosed")
+    response = app_client.get("/healthz")
+    assert response.status_code == 200
+    assert response.get_json()["tower"]["fc"] == 503000000
 
 
 def test_a_card_with_nothing_to_say_has_no_divider(app_client, fleet, telemetry):
