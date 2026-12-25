@@ -28,7 +28,7 @@ Three UI entry points start a run:
 
 | Entry point | Body posted to `/calibrate/start` | Shape |
 | --- | --- | --- |
-| Configuration page, Auto-Calibrate | `{}` | Full run: current tower plus up to two alternates, dwelling on each until a track confirms. |
+| Configuration page, Auto-Calibrate | `{}` | Full run: current tower plus up to two alternates, dwelling on each until a track confirms. Leaves out towers [other nodes use](#towers-in-use-by-other-nodes). |
 | Configuration page, Quick Calibrate | `RetinaCalibrate.QUICK_RUN` | Current tower only, descend then soak, no track wait. |
 | Setup wizard step | `RetinaCalibrate.QUICK_RUN` | Same as Quick Calibrate. |
 
@@ -40,16 +40,18 @@ callers cannot drift. The route treats the two flags independently: `scope` answ
 
 ### Candidate towers
 
-`routes/calibrate.start` builds the tower list. The currently configured tower is always first (named from
-`location.tx.name`, else "Current tower") and is passed **without** a `tx` block. `MAX_TOWERS = 3` in total. Alternates
-come from `_fetch_alternate_towers`:
+`routes/calibrate.start` builds the tower list. The currently configured tower is first (named from
+`location.tx.name`, else "Current tower") and is passed **without** a `tx` block, unless
+[another node uses it](#towers-in-use-by-other-nodes). `MAX_TOWERS = 3` in total. Alternates
+come from `_fetch_alternate_towers`, best first, and `_choose_towers` takes the first two that are free:
 
 1. The setup wizard's cached tower search (`device_state.get_towers_cache()`), preferred because it is RF-measurement
    informed and avoids a second live tower-finder call.
-2. Otherwise a live geography lookup against the tower-finder, if `location.rx` is set.
+2. Otherwise a live geography lookup against the tower-finder, if `location.rx` is set. It asks for
+   `TOWER_LOOKUP_LIMIT` (20) towers, more than a run tries, because some are in another band or in use by another node.
 3. Otherwise nothing: the run searches the current tower only.
 
-`_towers_to_alternates` converts a tower-finder record to `{name, fc, tx}`, skipping the current `fc` and any tower
+`_towers_to_alternates` converts a tower-finder record to `{name, fc, tx}`, skipping the current tower and any tower
 whose band needs another sample rate or notch setting (`band_capture_settings`). A run moves `fc` with a live retune,
 but `fs` and the notches change only on a restart, so a UHF node never tries an FM tower and the reverse. See
 [Capture settings follow the band](towers.md#capture-settings-follow-the-band). `_tower_tx`
@@ -62,6 +64,50 @@ The tower count is deliberately small. Each tower costs a full descent (up to ab
 overloads) plus its own dwell, and dwell is where success comes from. Towers past the top-ranked one are speculative, so
 trading tower count for dwell time is the right way round: a run that searches five towers but dwells on none of them
 searches nothing at all.
+
+### Towers in use by other nodes
+
+Two nodes on one tower see the same geometry, so the second adds little. Setup tends to put them there: both wizards rank
+the same list, and a run tries the configured tower first and falls back to it. So a full run asks the other nodes on the
+network which towers they use and leaves those out. Quick Calibrate and the wizard only tune the current tower, so they
+ask nobody (`status.tower_check` is `null`).
+
+`_towers_in_use` calls `PeerDirectory.ask_peers()`, which requests every known node's `/healthz` at the moment the run
+starts, so a result saved seconds earlier on another node counts
+([Asking peers on demand](fleet-and-naming.md#asking-peers-on-demand)). This can hold up `/calibrate/start` by
+2 seconds. What each node says:
+
+| Peer | Treated as | Reported in `tower_check.unchecked` |
+| --- | --- | --- |
+| Answers with a tower | In use | No |
+| Answers with `tower: null` | Using none: it has no location yet | No |
+| Answers without a readable `tower` (an older version) | Using none | `not_reported` |
+| No answer, tower known from an earlier probe | In use, at that tower | `last_known`, with the tower |
+| No answer and no known tower | Using none | `no_answer` |
+
+"The same tower" means the same frequency, within `SAME_TOWER_HZ` (1 kHz). It is what the calibrator already identifies a
+tower by, and names can be free text or stale. The margin is there because `/towers/select` truncates MHz to Hz while the
+Configuration page rounds, so one tower can be stored 1 Hz apart; real channels are at least 100 kHz apart. Two nodes on
+different channels from one mast are not detected.
+
+`_choose_towers` then builds the list:
+
+- An alternate in use is skipped, and the next free one takes its place.
+- If the current tower is in use too and a free alternate exists, the current tower is left out and the run is started with
+  `leaving_current`, which changes the no-track result ([End of run](#end-of-run-restore-or-fallback)). Only alternates
+  with a position count here, because the saved `location.tx` has to move with `fc`.
+- If nothing free can replace it, the node keeps its current tower.
+
+`status.tower_check` holds the outcome: `skipped` and `kept` entries are `{name, fc, nodes, current}`, `unchecked` entries
+are `{node, reason, tower}`. `RetinaCalibrate.towerNotes` turns it into sentences, shown in the Configuration page's
+modal during the run and with its result. The engine only carries it.
+
+Limits:
+
+- With a cached list the choice is only among the cached towers. There is no live lookup when they are all in use.
+- Moving off a shared tower can mean a lower-ranked one, saved without a confirmed track.
+- A finished run is saved by the browser. If no tab was open on the other node, it still reports its old tower.
+- Two runs started at the same time do not see each other's choice.
 
 ## Safe-end first
 
@@ -464,9 +510,10 @@ would set the owner up to read a normal result as a failure.
 | Outcome | What the device is left on |
 | --- | --- |
 | Confirmed track (`state: done`) | The winning tuning. `status.result` holds it. |
-| No track anywhere (including a skip-confirmation run) | The top-ranked tower's own resolved operating point, via `_apply_top_tower_fallback`. `status.fallback` holds it. |
+| No track anywhere (including a skip-confirmation run) | The top-ranked tower's own resolved operating point, via `_apply_fallback`. `status.fallback` holds it. |
+| No track, and the run was leaving a shared tower (`leaving_current`) | The first tower in the list whose settings held, via `_apply_fallback`. If none did, the original tuning, with no fallback to save. |
 | Cancelled, `CalibrationError`, or unexpected error | The original tuning, restored with `ignore_cancel=True`. |
-| Any non-success after a preflight restart | Left alone (the safe corner the recovery persisted). |
+| Any non-success after a preflight restart | Left alone (the safe corner the recovery persisted). With `leaving_current`, the original frequency at the safe corner. |
 
 The fallback uses the top tower's final values (after any dwell backoff), which were proven not to overload by that
 tower's own descent. It needs no separate safety check: the resolved triple already degrades to the safe corner whenever
@@ -475,12 +522,18 @@ retune fails, because it is what `/calibrate/apply` persists, and a blah2 that m
 its next restart (`restart: always`). If tower 0 was never reached, the generic restore applies instead. The fallback
 record includes `tx` (alternates only) because fc and tx have to be persisted together.
 
+When the run is [leaving a shared tower](#towers-in-use-by-other-nodes), the top tower is one this node has never used, so
+it is not a safe default: the radio may have refused it. `_settings_held` therefore requires that the tower was watched
+to the end (`no_confirmed_track` or `tuned`, not `tuning_not_applied`, `unstable_overload` or `skipped_no_time`) and that
+blah2 still reports the tuning about to be saved, since a mid-dwell backoff can fail to apply.
+
 A cancel check runs just before the fallback, so a cancel arriving as the last dwell ends still takes the plain
 cancellation path. Cancelled runs therefore never have a fallback, and cancel still means "put it back".
 
 The original-tuning restore is skipped after a preflight restart because those are the settings the radio was stuck on;
 putting a just-recovered device back on them is the one move guaranteed to undo the recovery, and `user.yml` already holds
-the safe corner. It keys on `restarted`, not `recovered`, so a cancel between the restart and the first successful probe is
+the safe corner. A run leaving a shared tower does return to the original frequency, at the safe corner: none of its towers
+was the configured one, so the radio would otherwise stay on a tower that is not in config. It keys on `restarted`, not `recovered`, so a cancel between the restart and the first successful probe is
 covered too. The restore itself uses `ignore_cancel` so a second cancel click cannot leave blah2 on the last failed
 candidate. Restore failures are swallowed: if blah2 is unreachable, `restart: always` re-reads `config.yml`.
 
@@ -575,6 +628,7 @@ no-Flask/no-subprocess/no-Docker property and stays testable against fakes.
 | `best_attempt` | Best evidence so far, for the UI. |
 | `result` / `fallback` | Persistable tuning (see [End of run](#end-of-run-restore-or-fallback)). `RetinaCalibrate.tuningOf` picks between them. |
 | `skip_confirmation` | Whether the run deliberately never looked for a track. |
+| `tower_check` | Towers left out because other nodes use them, and nodes that could not be checked ([Towers in use by other nodes](#towers-in-use-by-other-nodes)). `None` for a current-tower run. |
 | `preflight` | `None` on a clean probe; `{restarted, recovered, previous}` after a recovery. |
 | `history` | One entry per tower: `descent` log, `outcome`, `final_*`, `dwell_seconds` or `soak_seconds`, `dwell_backoffs`, `gains_tried` (ADS-B), `tuning_error`, `device_error`. |
 | `system_update` | Added by the route: the reason text if an update is installing. |
