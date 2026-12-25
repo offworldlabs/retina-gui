@@ -1130,6 +1130,7 @@
                         <span style="color:var(--ink-3);">Elapsed</span><span id="calElapsed">-</span>
                     </div>
                 </div>
+                <div id="calTowerNotes" style="display:none;margin-top:10px;font-size:12.5px;color:var(--ink-2);"></div>
                 <div id="calBest" style="display:none;margin-top:10px;padding:8px 10px;background:var(--surface-2,rgba(128,128,128,.08));border-radius:6px;font-size:12.5px;"></div>
                 <div id="calResult" style="display:none;margin-top:10px;"></div>
                 <div id="calError" style="display:none;margin-top:10px;color:var(--danger,#c0392b);"></div>
@@ -2029,6 +2030,7 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
     var spinner = document.getElementById('calSpinner');
     var phaseText = document.getElementById('calPhaseText');
     var detail = document.getElementById('calDetail');
+    var towerNotes = document.getElementById('calTowerNotes');
     var best = document.getElementById('calBest');
     var resultEl = document.getElementById('calResult');
     var errorEl = document.getElementById('calError');
@@ -2085,6 +2087,9 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
     function render(status) {
         lastStatus = status;
         setConfigLockedOut(status.state === 'running');
+        // During the run and in its result: the owner may only see one of them.
+        towerNotes.innerHTML = CAL.towerNotes(status);
+        towerNotes.style.display = towerNotes.innerHTML ? '' : 'none';
         if (status.state === 'running') {
             phaseText.textContent = PHASE_LABELS[status.phase] || 'Starting…';
             if (status.current) {
@@ -2219,6 +2224,7 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
         spinner.style.display = '';
         phaseText.textContent = 'Starting…';
         detail.style.display = 'none';
+        towerNotes.style.display = 'none';
         best.style.display = 'none';
         resultEl.style.display = 'none';
         errorEl.style.display = 'none';
@@ -2296,6 +2302,9 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
         // posts the same object, and the two must stay the same run.
         var body = pendingQuick ? CAL.QUICK_RUN : { mode: mode };
         showRunning();
+        // Not until the run exists: starting it clears any earlier cancel, and
+        // a node that does not answer holds this request up.
+        cancelBtn.style.display = 'none';
         fetch('/calibrate/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
@@ -2310,6 +2319,7 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
                 errorEl.textContent = res.data.error || 'Unknown error';
                 return;
             }
+            cancelBtn.style.display = '';
             poll();
         })
         .catch(function() {

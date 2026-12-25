@@ -16,6 +16,8 @@ sidecar's RESET wiping accumulated state between candidate towers.
 import copy
 import json
 import os
+import shutil
+import subprocess
 import time
 from datetime import datetime, timedelta
 from unittest.mock import patch
@@ -1114,7 +1116,7 @@ class TestNoTrackFallback:
     """When the whole search finds no confirmed track anywhere, the device
     is left on the top-ranked tower's own resolved (gain_a, gain_b,
     lna_state) — not the arbitrary pre-run 'original' tuning (see
-    calibrator.py's _apply_top_tower_fallback)."""
+    calibrator.py's _apply_fallback)."""
 
     def test_no_track_fallback_lands_on_top_tower_not_last_tried(self, fast):
         client = FakeBlah2Client()  # never overloads, never confirms
@@ -2377,7 +2379,7 @@ class TestAlternateTowers:
 
     def test_alternates_carry_their_transmitter_position(self):
         from routes.calibrate import _towers_to_alternates
-        alternates = _towers_to_alternates([self._tower()], 98_000_000, 2)
+        alternates = _towers_to_alternates([self._tower()], 98_000_000)
         assert alternates[0]["fc"] == 105_100_000
         assert alternates[0]["tx"] == {"latitude": 37.75, "longitude": -122.45,
                                        "altitude": 310.0}
@@ -2388,7 +2390,7 @@ class TestAlternateTowers:
         position would be worse than either tower on its own."""
         from routes.calibrate import _towers_to_alternates
         alternates = _towers_to_alternates([self._tower(latitude=None)],
-                                           98_000_000, 2)
+                                           98_000_000)
         assert alternates[0]["fc"] == 105_100_000
         assert alternates[0]["tx"] is None
 
@@ -2400,7 +2402,7 @@ class TestAlternateTowers:
         towers = [self._tower(frequency_mhz=98.5),               # FM
                   self._tower(callsign="KTST-TV", frequency_mhz=195.0),  # VHF TV
                   self._tower(callsign="KUHF-TV", frequency_mhz=527.0)]  # UHF
-        alternates = _towers_to_alternates(towers, 503_000_000, 2)
+        alternates = _towers_to_alternates(towers, 503_000_000)
         assert [a["fc"] for a in alternates] == [527_000_000]
 
     def test_a_missing_altitude_defaults_to_sea_level(self):
@@ -2408,8 +2410,309 @@ class TestAlternateTowers:
         (tx_altitude: selectedTower.altitude_m || 0)."""
         from routes.calibrate import _towers_to_alternates
         alternates = _towers_to_alternates([self._tower(altitude_m=None)],
-                                           98_000_000, 2)
+                                           98_000_000)
         assert alternates[0]["tx"]["altitude"] == 0.0
+
+
+class TestLeavingASharedTower:
+    """A run whose configured tower is in use by another node, so it is not
+    in the list. See docs/features/auto-calibrate.md#towers-in-use-by-other-nodes"""
+
+    # The configured tower, which is in none of these runs' lists.
+    ORIGINAL = ORIGINAL_ELSEWHERE
+
+    def _run(self, client, towers=(TOWER, TOWER_TWO), tracker=None, **kwargs):
+        cal = make_calibrator(client, tracker or FakeRetinaTrackerClient(),
+                              **kwargs)
+        started, error = cal.start(list(towers), self.ORIGINAL, budget_seconds=10,
+                                   dwell_seconds=0.1, leaving_current=True)
+        assert started, error
+        cal._thread.join(timeout=20)
+        assert not cal._thread.is_alive()
+        return cal.get_status()
+
+    def test_the_first_free_tower_that_held_is_saved(self, fast):
+        client = FakeBlah2Client()
+        status = self._run(client)
+        assert status["fallback"]["fc"] == TOWER["fc"] == client.current["fc"]
+
+    def test_a_tower_the_radio_refused_is_passed_over(self, fast):
+        """towers[0] is what an ordinary run would save here."""
+        client = FakeBlah2Client(
+            retune_fail_rule=lambda fc, ga, gb, lna: fc == TOWER["fc"])
+        status = self._run(client)
+        assert status["history"][0]["outcome"] == "tuning_not_applied"
+        assert status["fallback"]["fc"] == TOWER_TWO["fc"] == client.current["fc"]
+        assert status["fallback"]["tower_name"] == TOWER_TWO["name"]
+
+    def test_a_tower_that_kept_overloading_is_passed_over(self, fast, monkeypatch):
+        monkeypatch.setattr(calmod, "DWELL_OVERLOAD_CHECK_SECONDS", 0.01)
+        client = FakeBlah2Client(
+            overload_rule=lambda fc, ga, gb, lna: (fc == TOWER["fc"], False))
+        status = self._run(client)
+        assert status["history"][0]["outcome"] == "unstable_overload"
+        assert status["fallback"]["fc"] == TOWER_TWO["fc"]
+
+    def test_the_original_is_restored_when_no_tower_held(self, fast):
+        client = FakeBlah2Client(
+            retune_fail_rule=lambda fc, ga, gb, lna: fc != self.ORIGINAL["fc"])
+        status = self._run(client)
+        assert status["state"] == "failed"
+        assert status["fallback"] is None
+        assert "original tower" in status["error"]
+        assert {k: client.current[k] for k in self.ORIGINAL} == self.ORIGINAL
+
+    def test_after_a_recovery_the_original_tower_returns_at_the_safe_corner(self, fast):
+        """The gains it had are what wedged the radio; its frequency is not."""
+        client = FakeBlah2Client(
+            retune_fail_rule=lambda fc, ga, gb, lna: fc != self.ORIGINAL["fc"])
+        cal = make_calibrator(client, FakeRetinaTrackerClient())
+        cal._preflight = lambda original: cal._set_preflight(
+            recovered=True, restarted=True, previous=dict(original))
+        assert cal.start([TOWER], self.ORIGINAL, budget_seconds=10,
+                         dwell_seconds=0.1, leaving_current=True)[0]
+        cal._thread.join(timeout=20)
+        assert cal.get_status()["fallback"] is None
+        assert {k: client.current[k] for k in self.ORIGINAL} == {
+            "fc": self.ORIGINAL["fc"], "gain_a": GAIN_REDUCTION_MAX,
+            "gain_b": GAIN_REDUCTION_MAX, "lna_state": LNA_STATE_MAX}
+
+    def test_a_confirmed_track_still_wins(self, fast):
+        client = FakeBlah2Client(detection=scattered_detections())
+        status = self._run(client, tracker=FakeRetinaTrackerClient(confirm_after=1))
+        assert status["state"] == "done"
+        assert status["result"]["fc"] == TOWER["fc"]
+
+
+class FakePeerAnswers:
+    """Stands in for PeerDirectory.ask_peers()."""
+
+    def __init__(self, *answers):
+        self._answers = answers
+
+    def peers(self):
+        return []
+
+    def ask_peers(self):
+        return list(self._answers)
+
+
+def peer_answer(name="test-node-2", answered=True, **body):
+    healthz = {"ok": True, "node_id": "ret4a000001", **body}
+    return {"node_id": "ret4a000001", "name": name, "healthz": healthz,
+            "answered": answered}
+
+
+class TestTowersInUseByOtherNodes:
+    """/calibrate/start against what the other nodes say. This node is on
+    503 MHz, from conftest's merged config, named KTST-TV here."""
+
+    OWN = 503_000_000
+
+    @pytest.fixture
+    def run(self, app_client, config_files, monkeypatch):
+        """Post a start with these peers and cached towers. Returns the towers
+        and keyword arguments the calibrator was given."""
+        import app as app_module
+        for path in config_files:
+            with open(path) as f:
+                config = yaml.safe_load(f)
+            config["location"]["tx"]["name"] = "KTST-TV"
+            with open(path, "w") as f:
+                yaml.safe_dump(config, f)
+
+        def start(peers, cached_mhz=(503.0, 509.0, 515.0, 521.0), body=None):
+            app_module.device_state.save_towers_cache(37.0, -122.0, [
+                {"callsign": f"K{int(mhz)}-TV", "frequency_mhz": mhz,
+                 "latitude": 37.5, "longitude": -122.5, "altitude_m": 100}
+                for mhz in cached_mhz])
+            monkeypatch.setattr(app_module, "peers", FakePeerAnswers(*peers))
+            with patch.object(app_module.calibrator, "start",
+                              return_value=(True, None)) as mock_start:
+                resp = app_client.post("/calibrate/start", json=body or {})
+            app_module.device_state.release_calibration_lock()
+            assert resp.status_code == 200, resp.get_json()
+            return mock_start.call_args.args[0], mock_start.call_args.kwargs
+        return start
+
+    @staticmethod
+    def _mhz(towers):
+        return [t["fc"] / 1e6 for t in towers]
+
+    def test_without_peers_the_current_tower_goes_first(self, run):
+        towers, kwargs = run([])
+        assert self._mhz(towers) == [503.0, 509.0, 515.0]
+        assert kwargs["leaving_current"] is False
+        assert kwargs["tower_check"] == {"skipped": [], "kept": None, "unchecked": []}
+
+    def test_two_nodes_sharing_a_tower_leaves_it_out(self, run):
+        towers, kwargs = run([peer_answer(tower={"fc": self.OWN, "name": "KTST-TV"})])
+        assert self._mhz(towers) == [509.0, 515.0]
+        assert all(t["tx"] for t in towers)
+        assert kwargs["leaving_current"] is True
+        assert kwargs["tower_check"]["skipped"] == [
+            {"name": "KTST-TV", "fc": self.OWN, "nodes": ["test-node-2"],
+             "current": True}]
+
+    def test_an_alternate_in_use_is_replaced_by_the_next_one(self, run):
+        towers, kwargs = run([peer_answer(tower={"fc": 509_000_000, "name": None})])
+        assert self._mhz(towers) == [503.0, 515.0, 521.0]
+        assert kwargs["leaving_current"] is False
+        [skipped] = kwargs["tower_check"]["skipped"]
+        assert skipped["name"] == "K509-TV" and skipped["current"] is False
+
+    def test_one_hertz_apart_is_the_same_tower(self, run):
+        """/towers/select truncates MHz to Hz, the Configuration page rounds."""
+        towers, _ = run([peer_answer(tower={"fc": self.OWN - 1, "name": None})])
+        assert 503.0 not in self._mhz(towers)
+
+    def test_no_free_tower_keeps_the_current_one_and_says_so(self, run):
+        towers, kwargs = run([
+            peer_answer(tower={"fc": self.OWN, "name": None}),
+            peer_answer("test-node-3", tower={"fc": 509_000_000, "name": None})],
+            cached_mhz=(503.0, 509.0))
+        assert self._mhz(towers) == [503.0]
+        assert kwargs["leaving_current"] is False
+        assert kwargs["tower_check"]["kept"]["nodes"] == ["test-node-2"]
+        assert kwargs["tower_check"]["kept"]["reason"] == "all_in_use"
+        assert [t["nodes"] for t in kwargs["tower_check"]["skipped"]] == [["test-node-3"]]
+
+    def test_no_other_tower_known_is_not_called_in_use(self, run):
+        _, kwargs = run([peer_answer(tower={"fc": self.OWN, "name": None})],
+                        cached_mhz=(503.0,))
+        assert kwargs["tower_check"]["kept"]["reason"] == "none_found"
+
+    def test_a_failed_lookup_is_not_called_in_use(self, run):
+        with patch("routes.calibrate.http_requests.get", side_effect=OSError("down")):
+            _, kwargs = run([peer_answer(tower={"fc": self.OWN, "name": None})],
+                            cached_mhz=())
+        assert kwargs["tower_check"]["kept"]["reason"] == "lookup_failed"
+
+    def _start_while_asking(self, app_client, monkeypatch, during):
+        """Post a full start, calling `during` while the peers are asked."""
+        import app as app_module
+
+        class SlowPeers(FakePeerAnswers):
+            def ask_peers(self):
+                during(app_module)
+                return []
+        monkeypatch.setattr(app_module, "peers", SlowPeers())
+        with patch.object(app_module.calibrator, "start",
+                          return_value=(True, None)) as mock_start:
+            resp = app_client.post("/calibrate/start", json={})
+        locked = app_module.device_state.is_calibration_locked()[0]
+        app_module.device_state.release_calibration_lock()
+        return resp, mock_start, locked
+
+    def test_an_apply_that_began_first_is_seen_after_the_wait(self, app_client, monkeypatch):
+        resp, mock_start, locked = self._start_while_asking(
+            app_client, monkeypatch,
+            lambda app: monkeypatch.setattr(app.apply_service, "is_running", lambda: True))
+        assert resp.status_code == 409 and resp.get_json()["apply_running"] is True
+        mock_start.assert_not_called()
+        assert not locked
+
+    def test_an_apply_cannot_begin_during_the_wait(self, app_client, monkeypatch):
+        from apply_service import ConfigChangeRefused
+
+        def apply(app):
+            with pytest.raises(ConfigChangeRefused):
+                app.apply_service.request()
+        resp, _, locked = self._start_while_asking(app_client, monkeypatch, apply)
+        assert resp.status_code == 200
+        assert locked
+
+    def test_the_config_is_read_after_the_wait(self, app_client, config_files, monkeypatch):
+        def retune(app):
+            merged = app.config_mgr.load_merged_config()
+            merged["capture"]["fc"] = 527_000_000
+            with open(config_files[1], "w") as f:
+                yaml.safe_dump(merged, f)
+        import app as app_module
+        app_module.device_state.save_towers_cache(37.0, -122.0, [
+            {"callsign": "KNEW-TV", "frequency_mhz": 509.0}])
+        _, mock_start, _ = self._start_while_asking(app_client, monkeypatch, retune)
+        assert mock_start.call_args.args[1]["fc"] == 527_000_000
+
+    def test_the_lock_is_released_when_asking_fails(self, app_client, monkeypatch):
+        import app as app_module
+
+        def fail(app):
+            raise RuntimeError("boom")
+        with pytest.raises(RuntimeError):
+            self._start_while_asking(app_client, monkeypatch, fail)
+        assert not app_module.device_state.is_calibration_locked()[0]
+
+    def test_an_offline_peer_counts_at_its_last_known_tower(self, run):
+        tower = {"fc": self.OWN, "name": "KTST-TV"}
+        towers, kwargs = run([peer_answer(answered=False, tower=tower)])
+        assert self._mhz(towers) == [509.0, 515.0]
+        assert kwargs["tower_check"]["unchecked"] == [
+            {"node": "test-node-2", "reason": "last_known", "tower": tower}]
+
+    def test_an_offline_peer_never_heard_from_is_named(self, run):
+        towers, kwargs = run([{"node_id": "ret4a000001", "name": "test-node-2",
+                               "healthz": None, "answered": False}])
+        assert self._mhz(towers)[0] == 503.0
+        assert kwargs["tower_check"]["unchecked"][0]["reason"] == "no_answer"
+
+    def test_an_older_peer_is_named_and_changes_nothing(self, run):
+        """Its /healthz predates the tower field."""
+        towers, kwargs = run([peer_answer()])
+        assert self._mhz(towers) == [503.0, 509.0, 515.0]
+        assert kwargs["tower_check"]["unchecked"] == [
+            {"node": "test-node-2", "reason": "not_reported", "tower": None}]
+
+    def test_a_peer_with_no_tower_yet_is_not_a_problem(self, run):
+        towers, kwargs = run([peer_answer(tower=None)])
+        assert self._mhz(towers)[0] == 503.0
+        assert kwargs["tower_check"]["unchecked"] == []
+
+    @pytest.mark.parametrize("tower", [{}, "503", {"fc": None}, {"fc": "x"},
+                                       {"fc": float("inf")}, [1]])
+    def test_a_malformed_tower_does_not_stop_the_run(self, run, tower):
+        towers, kwargs = run([peer_answer(tower=tower)])
+        assert self._mhz(towers)[0] == 503.0
+        assert kwargs["tower_check"]["unchecked"][0]["reason"] == "not_reported"
+
+    def test_this_nodes_own_answer_is_ignored(self, run):
+        """An advertisement this node did not recognise as its own must not
+        move it off its own tower."""
+        towers, _ = run([peer_answer(node_id="ret7a000001",
+                                     tower={"fc": self.OWN, "name": None})])
+        assert self._mhz(towers)[0] == 503.0
+
+    def test_a_quick_run_asks_nobody(self, run):
+        towers, kwargs = run(
+            [peer_answer(tower={"fc": self.OWN, "name": None})],
+            body={"scope": "current_tower", "skip_confirmation": True})
+        assert self._mhz(towers) == [503.0]
+        assert kwargs["leaving_current"] is False
+        assert kwargs["tower_check"] is None
+
+    def test_the_live_lookup_asks_for_enough_to_choose_from(self, run):
+        """Two of three results in use used to leave nothing to try."""
+        live = [{"callsign": f"K{mhz}-TV", "frequency_mhz": mhz,
+                 "latitude": 37.5, "longitude": -122.5}
+                for mhz in (503, 509, 515, 521)]
+        with patch("routes.calibrate.http_requests.get") as get:
+            get.return_value.json.return_value = {"towers": live}
+            towers, _ = run([
+                peer_answer(tower={"fc": self.OWN, "name": None}),
+                peer_answer("test-node-3", tower={"fc": 509_000_000, "name": None})],
+                cached_mhz=())
+        assert get.call_args.kwargs["params"]["limit"] > 3
+        assert self._mhz(towers) == [515.0, 521.0]
+
+    def test_a_tower_without_a_position_cannot_replace_the_current_one(self, app_client):
+        """Saving its fc would leave the old transmitter's position."""
+        from routes.calibrate import _choose_towers
+        current = {"name": "KTST-TV", "fc": self.OWN}
+        unplaced = {"name": "KNEW-TV", "fc": 509_000_000, "tx": None}
+        towers, _, kept = _choose_towers(
+            current, [unplaced], [{"fc": self.OWN, "node": "test-node-2"}])
+        assert towers == [current]
+        assert kept["nodes"] == ["test-node-2"]
 
 
 REPO_ROOT = os.path.join(os.path.dirname(__file__), '..')
@@ -2468,6 +2771,73 @@ class TestSharedCalibrateDriver:
         for dupe in ('var OUTCOME_TEXT', 'function diagnose(', 'function mhz(',
                      'function updateWarning('):
             assert dupe not in cfg, f"{dupe} is defined again in config.html"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node to run the page's JS")
+class TestTowerNotes:
+    """RetinaCalibrate.towerNotes, run in Node: what the owner is told about
+    other nodes' towers."""
+
+    # escapeHtml goes through a DOM element; this one escapes as innerHTML does.
+    DOM = """
+        globalThis.window = {};
+        globalThis.document = {createElement: () => ({
+            set textContent(v) { this.innerHTML = String(v).replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;').replace(/>/g, '&gt;'); }})};
+    """
+
+    def _notes(self, skipped=(), kept=None, unchecked=()):
+        with open(os.path.join(REPO_ROOT, "static", "calibrate.js")) as f:
+            module = f.read()
+        check = {"skipped": list(skipped), "kept": kept, "unchecked": list(unchecked)}
+        script = (f"{self.DOM}\n{module}\nprocess.stdout.write("
+                  f"window.RetinaCalibrate.towerNotes({json.dumps({'tower_check': check})}))")
+        done = subprocess.run(["node", "-e", script], capture_output=True,
+                              text=True, timeout=30)
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    @staticmethod
+    def _tower(**extra):
+        return {"name": "KTST-TV", "fc": 503_000_000, "nodes": ["test-node-2"],
+                "current": False, **extra}
+
+    def test_nothing_to_say(self):
+        assert self._notes() == ""
+
+    def test_a_skipped_tower_names_who_uses_it(self):
+        assert "Skipped KTST-TV (503.0 MHz): used by test-node-2." in self._notes(
+            skipped=[self._tower()])
+        assert "the tower this node was on" in self._notes(
+            skipped=[self._tower(current=True)])
+
+    @pytest.mark.parametrize("reason, words", [
+        ("all_in_use", "every other suitable tower is in use too"),
+        ("none_found", "no other suitable tower is known"),
+        ("lookup_failed", "the search for other towers failed")])
+    def test_staying_put_gives_the_real_reason(self, reason, words):
+        notes = self._notes(kept=self._tower(current=True, reason=reason))
+        assert words in notes and "stays on it" in notes
+
+    def test_unchecked_nodes_are_named(self):
+        notes = self._notes(unchecked=[
+            {"node": "test-node-2", "reason": "last_known",
+             "tower": {"fc": 503_000_000, "name": None}},
+            {"node": "test-node-3", "reason": "no_answer", "tower": None},
+            {"node": "test-node-4", "reason": "not_reported", "tower": None}])
+        assert "test-node-2 did not answer, so its last known tower, 503.0 MHz" in notes
+        assert "check test-node-3: it did not answer" in notes
+        assert "check test-node-4" in notes and "older version" in notes
+
+    def test_names_from_the_network_are_escaped(self):
+        """Every one of these comes from another device or a saved list."""
+        bad = "<img src=x>"
+        tower = self._tower(name=bad, nodes=[bad], reason="all_in_use")
+        notes = self._notes(skipped=[tower], kept=tower, unchecked=[
+            {"node": bad, "reason": reason, "tower": {"fc": 1, "name": bad}}
+            for reason in ("last_known", "no_answer", "not_reported")])
+        assert "<img" not in notes
+        assert notes.count("&lt;img") == 8
 
 
 class TestQuickCalibrateEntryPoint:

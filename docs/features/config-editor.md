@@ -617,7 +617,7 @@ benched, not removed: its radio button is commented out and `/calibrate/start` r
 `mode: "adsb"` with a 409, so it is not only hidden in the UI.
 
 Vocabulary and interpretation shared with the wizard (phase labels, `diagnose`, `updateWarning`,
-`soakSummary`) live in `static/calibrate.js`. Page-side behaviour:
+`soakSummary`, `towerNotes`) live in `static/calibrate.js`. Page-side behaviour:
 
 - **Reattaching.** A run is a background thread on the node and outlives the page. On load, and
   whenever either button is opened, the page checks `/calibrate/status` and attaches to a running
@@ -641,6 +641,13 @@ Vocabulary and interpretation shared with the wizard (phase labels, `diagnose`, 
   device tolerates, and the radar is running on it, but only until the next restart unless it is
   written to config. The modal saves it automatically, just as for a confirmed result. This is
   separate from "Closest attempt", which is informational and may name a different tower.
+- **Cancel appears once the run exists.** While `/calibrate/start` is in flight, which a node that
+  does not answer can stretch to seconds, there is no Cancel button. A cancel sent then would be lost,
+  because starting a run clears the cancel flag.
+- **Other nodes' towers.** `towerNotes(status)` lists the towers an Auto-Calibrate left out because
+  another node uses them, and the nodes that could not be checked, during the run and with its
+  result. See
+  [Towers in use by other nodes](auto-calibrate.md#towers-in-use-by-other-nodes).
 - **Saving.** A finished run with tuning (a confirmed result or the fallback) is saved without
   asking. `saveAutomatically` POSTs `/calibrate/apply` once per run (keyed on the run's
   `started_at`), which writes `user.yml` synchronously and queues the merge and restart on the

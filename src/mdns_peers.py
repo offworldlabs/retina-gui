@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 
 import requests as http_requests
 
@@ -26,6 +27,10 @@ PROBE_INTERVAL_SECONDS = 20
 PROBE_TIMEOUT_SECONDS = 2
 # Consecutive failures before a peer is treated as gone (hysteresis).
 FAILURES_BEFORE_GONE = 2
+
+# How long a node that left the network keeps its last answer, for ask_peers
+# only. See docs/features/fleet-and-naming.md#asking-peers-on-demand.
+REMEMBER_REMOVED_SECONDS = 3600
 
 # How long one `avahi-browse` runs before it is replaced. `-r` resolves each
 # service only once, so without a restart a peer's rename (new TXT record) is
@@ -124,6 +129,9 @@ class PeerDirectory:
         # name -> peer dict. Keyed on the DNS-SD instance name because that is
         # the only field a removal event carries.
         self._peers = {}
+        # node_id -> {"node_id", "friendly_name", "healthz", "removed_at"} for
+        # nodes that announced they were leaving, as a clean reboot does.
+        self._removed = {}
         self._started = False
 
     # ── Lifecycle ──────────────────────────────────────────────
@@ -153,6 +161,58 @@ class PeerDirectory:
     def count(self):
         """How many nodes are present, including this one."""
         return len(self.peers())
+
+    def ask_peers(self):
+        """Ask every other known node for its /healthz now, all at once.
+
+        Includes nodes `peers()` hides for not answering, and those that left
+        within REMEMBER_REMOVED_SECONDS, which are not asked. Returns a list of
+        {"node_id", "name", "healthz", "answered"}: without an answer within
+        PROBE_TIMEOUT_SECONDS, healthz is the last good body, or None.
+        See docs/features/fleet-and-naming.md#asking-peers-on-demand.
+        """
+        with self._lock:
+            targets = [dict(p) for p in self._peers.values() if not p["is_self"]]
+            oldest = time.monotonic() - REMEMBER_REMOVED_SECONDS
+            self._removed = {node_id: p for node_id, p in self._removed.items()
+                             if p["removed_at"] >= oldest}
+            removed = dict(self._removed)
+        for peer in targets:
+            # Back on the network, but its GUI may not have answered yet.
+            before = removed.pop(peer["node_id"], None)
+            if before and peer["healthz"] is None:
+                peer["healthz"] = before["healthz"]
+
+        if not targets:
+            fresh = []
+        elif self._fixture_path:
+            fresh = [p["healthz"] if p["alive"] else None for p in targets]
+        else:
+            pool = ThreadPoolExecutor(max_workers=len(targets))
+            asked = [pool.submit(self._probe_peer, p["address"] or p["hostname"])
+                     for p in targets]
+            # Bounded here as well as in the request: requests' timeout does
+            # not cover a slow .local lookup.
+            wait(asked, timeout=PROBE_TIMEOUT_SECONDS)
+            pool.shutdown(wait=False, cancel_futures=True)
+            fresh = []
+            for peer, future in zip(targets, asked):
+                payload = None
+                if future.done() and not future.cancelled():
+                    if future.exception():
+                        print(f"mdns_peers: asking {peer['node_id']} failed: "
+                              f"{future.exception()}", flush=True)
+                    else:
+                        _, payload = future.result()
+                fresh.append(payload)
+
+        fresh += [None] * len(removed)
+        answers = [{"node_id": peer["node_id"],
+                    "name": peer["friendly_name"] or peer["node_id"],
+                    "healthz": peer["healthz"] if payload is None else payload,
+                    "answered": payload is not None}
+                   for peer, payload in zip([*targets, *removed.values()], fresh)]
+        return sorted(answers, key=sort_key)
 
     # ── Browsing ───────────────────────────────────────────────
 
@@ -216,6 +276,12 @@ class PeerDirectory:
                 # interface. It has only really gone when the last one goes.
                 if not peer["sources"]:
                     del self._peers[event["name"]]
+                    if peer["healthz"] and not peer["is_self"]:
+                        self._removed[peer["node_id"]] = {
+                            "node_id": peer["node_id"],
+                            "friendly_name": peer["friendly_name"],
+                            "healthz": peer["healthz"],
+                            "removed_at": time.monotonic()}
                 return
 
             peer = self._peers.setdefault(event["name"], {
