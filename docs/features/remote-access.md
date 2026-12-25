@@ -6,7 +6,7 @@ A node's GUI can be reached two ways: from its own network (the LAN pathway), an
 
 | File | Role |
 | --- | --- |
-| [remote_access.py](../../src/remote_access.py) | `RemoteAccess`: the support-access toggle, the (deferred) owner password, the shell agreement marker, the inventory marker. `classify_host`, `requires_presence`, `tunnel_status`. |
+| [remote_access.py](../../src/remote_access.py) | `RemoteAccess`: the support-access toggle, the (deferred) owner password, the shell agreement marker, the inventory marker. `classify_host`, `requires_presence`, `tunnel_status`, and `tunnel_url` (see [Links over the tunnel](fleet-and-naming.md#links-over-the-tunnel)). |
 | [access_identity.py](../../src/access_identity.py) | `AccessIdentity`: verifies the `Cf-Access-Jwt-Assertion` header and returns an email address or `None`. |
 | [mender_connect.py](../../src/mender_connect.py) | `MenderConnect`: enforces the shell agreement by editing `mender-connect.conf` and restarting the daemon. |
 | [ssh_keys.py](../../src/ssh_keys.py) | `SSHKeyManager`: validates and stores public keys in the `authorized_keys` file sshd trusts. |
