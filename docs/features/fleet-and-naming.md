@@ -20,12 +20,20 @@ Each node has two mDNS names:
 
 | Name | Owner | Use |
 | --- | --- | --- |
-| `ret<node_id>.local` | This node only | Stable for the life of the board (the node_id is derived from the board serial). The address to bookmark, and what every fleet tab links to. |
+| `ret<node_id>.local` | This node only | Stable for the life of the board (the node_id is derived from the board serial). The address to bookmark, and what every fleet tab links to on the LAN. |
 | `owl.local` | Shared by every node | A convenient way in. Whichever node replies first answers it, so it may reach any of them. |
 
-Nothing in retina-gui decides what `owl.local` shows. The node that answers serves its own pages exactly as it would under its own name (the Home route is host-agnostic). The only cost of the shared alias is that the URL is ambiguous until you click a tab, which is why every tab is an absolute link to a `ret<node_id>.local` name, including the tab for the current node. Clicking any tab lands on a concrete node address rather than on `owl.local`.
+Nothing in retina-gui decides what `owl.local` shows. The node that answers serves its own pages exactly as it would under its own name (the Home route is host-agnostic). The only cost of the shared alias is that the URL is ambiguous until you click a tab, which is why every tab is an absolute link to a node's own name, including the tab for the current node. Clicking any tab lands on a concrete node address rather than on `owl.local`.
 
 `node_url` builds that link from the peer's advertised hostname, falling back to `<node_id>.local`. The name is used rather than the address because it is stable, it is what the operator should learn to use, and any client that resolved `owl.local` to get here can necessarily resolve a `ret*.local` name too, since both are plain mDNS.
+
+### Links over the tunnel
+
+mDNS names mean nothing to a browser that arrived over the Cloudflare tunnel, so on a page opened under `REMOTE_ACCESS_DOMAIN` `node_url` returns `https://ret<node_id>.<REMOTE_ACCESS_DOMAIN>/` instead (`tunnel_url` in `remote_access.py`). The Host header of the request decides, so the same node draws `.local` links for a LAN visitor and tunnel links for a remote one.
+
+- **Any name under the domain counts**, not only this node's own. `classify_host` deliberately treats hand-built names on the domain as LAN (see [remote-access.md](remote-access.md#why-only-this-nodes-own-hostname)), but a browser on one still cannot resolve `.local`. This only picks a link and has no effect on who is let in.
+- **A `node_id` that is not `ret` plus eight hex digits keeps its LAN link**, because node-infra provisions no tunnel name for it. The id of a peer comes from its mDNS advertisement, so it is not put into a hostname unchecked.
+- **A tunnel link is not a promise that the peer answers.** A peer with support access off or no tunnel token has nothing serving that name, and nodes do not tell each other which state they are in. Each node also has its own Cloudflare Access application, so following a tab may ask for a sign-in.
 
 ## Peer discovery
 
@@ -121,7 +129,7 @@ Display rules:
 | Node tabs | One per entry in `nodes`, in fleet order. Each shows the antenna icon used on node cards and the "listening on" row, so it reads as a node rather than another section of the page. |
 | Tab label | The friendly name, or the node_id when unnamed (`peer_view`). |
 | Tab tooltip | The node_id, plus the IPv4 address when known. |
-| Tab link | The node's absolute `http://ret<node_id>.local/` URL (see [Node addresses](#node-addresses)). |
+| Tab link | The node's absolute URL: `http://ret<node_id>.local/`, or its tunnel name on a page opened over the tunnel (see [Node addresses](#node-addresses)). |
 | Active tab | This node's tab, unless the Summary tab is active. The page is always served by the node you are looking at, so there is nothing to track: the macro compares against the `node_id` passed in. |
 | Outbound link | Network Map and Dashboard (`app.retina.fm`). It leaves the app, so it carries the outbound arrow. |
 | `data-tutorial` | Every tab carries `data-tutorial="fleet-tabs"`, and this node's tab also `fleet-this-tab`, which are what the guided tutorial lights up. On the tabs rather than the row so the row's markup is unchanged. See [tutorial.md](tutorial.md#targets). |

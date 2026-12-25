@@ -1,14 +1,14 @@
 """Fleet data for the banner, the Summary page, and the endpoint peers probe.
 
-Each banner tab is an absolute link to that node's own ret<node_id>.local, so
-nothing here decides what the shared owl.local shows. The Summary page reuses
-the mDNS browse and /healthz probe data and fetches nothing new.
+Each banner tab is an absolute link to that node's own address, so nothing here
+decides what the shared owl.local shows. The Summary page reuses the mDNS browse
+and /healthz probe data and fetches nothing new.
 See docs/features/fleet-and-naming.md.
 """
 
 from urllib.parse import quote, urlsplit
 
-from flask import Blueprint, jsonify, render_template
+from flask import Blueprint, has_request_context, jsonify, render_template, request
 
 from mdns_peers import sort_key
 
@@ -87,10 +87,19 @@ HEALTHY_STATE = "streaming"
 
 
 def node_url(peer):
-    """Where to send a browser for this node: its own mDNS name, not its address.
+    """Where to send a browser for this node: its own name, not its address.
 
-    See docs/features/fleet-and-naming.md#node-addresses.
+    The mDNS name, or the tunnel name when this page was reached over the
+    tunnel. See docs/features/fleet-and-naming.md#node-addresses.
     """
+    # From services, not app: some tests stand a mock in for the app module.
+    from remote_access import tunnel_url
+    from services import REMOTE_ACCESS_DOMAIN
+
+    host = request.host if has_request_context() else ""
+    remote = tunnel_url(host, peer["node_id"], REMOTE_ACCESS_DOMAIN)
+    if remote:
+        return remote
     return f"http://{peer['hostname'] or peer['node_id'] + '.local'}/"
 
 

@@ -296,6 +296,49 @@ def test_the_url_falls_back_to_the_node_id_without_a_hostname():
     assert node_url(peer) == f"http://{OTHER}.local/"
 
 
+# ── Links follow the way the page was reached ──────────────────
+
+@pytest.mark.parametrize("path", ["/", "/summary", "/config"])
+@pytest.mark.parametrize("host,url", [
+    (f"{SELF}.retnode.com", "https://{}.retnode.com/"),
+    # A hand-built name: classify_host calls it LAN, but .local is still no use.
+    (f"{SELF}-ui.retnode.com", "https://{}.retnode.com/"),
+    (f"{SELF}.local", "http://{}.local/"),
+    ("owl.local", "http://{}.local/"),
+    ("192.0.2.5", "http://{}.local/"),
+    ("localhost:8080", "http://{}.local/"),
+    ("notretnode.com", "http://{}.local/"),
+])
+def test_node_links_work_from_where_the_page_was_opened(
+        app_client, fleet, monkeypatch, host, url, path):
+    import app as app_module
+    monkeypatch.setattr(app_module.access_identity, "identity",
+                        lambda _: "engineer@example.com")
+    fleet(node(SELF, is_self=True), node(OTHER, "192.0.2.58"))
+    response = app_client.get(path, base_url=f"http://{host}")
+    assert response.status_code == 200
+    tabs = tab_strip(response.data.decode())[1:]
+    for tab, node_id in zip(tabs, (SELF, OTHER), strict=True):
+        assert f'href="{url.format(node_id)}"' in tab
+
+
+def test_summary_cards_link_over_the_tunnel_too(app_client, fleet):
+    fleet(node(SELF, is_self=True), node(OTHER, "192.0.2.58"))
+    body = app_client.get(
+        "/summary", base_url=f"http://{SELF}-ui.retnode.com").data.decode()
+    grid = body.split('<div class="node-grid">')[1]
+    assert f'href="https://{OTHER}.retnode.com/"' in grid
+    assert ".local/" not in grid
+
+
+@pytest.mark.parametrize("node_id", ["Unknown", "", "example.com/x"])
+def test_an_id_with_no_tunnel_name_keeps_its_lan_link(app_client, node_id):
+    import app as app_module
+    with app_module.app.test_request_context(
+            "/", base_url=f"https://{SELF}.retnode.com"):
+        assert node_url(node(node_id)) == f"http://{node_id}.local/"
+
+
 def test_healthz_answers_with_this_node_s_id(app_client):
     body = app_client.get("/healthz").get_json()
     assert body["ok"] is True and body["node_id"] == SELF
