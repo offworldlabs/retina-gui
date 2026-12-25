@@ -4,6 +4,8 @@ import time
 
 from flask import Blueprint, jsonify, request
 
+from node_platform import host_only, is_desktop
+
 bp = Blueprint('mender', __name__, url_prefix='/mender')
 
 
@@ -12,6 +14,12 @@ def check():
     """Check for available retina-node updates and install status."""
     from app import DEV_MODE, device_state, mender
     from mender import DEV_VERSIONS, get_all_stable_versions_from_github
+
+    if is_desktop():
+        # Reported, never offered: the RETINA Node app installs and updates the
+        # stack. See docs/features/desktop-mode.md#setup-wizard.
+        _, current = mender.get_versions()
+        return jsonify({"current_version": current, "managed_by_app": True})
 
     if DEV_MODE:
         in_progress, reason = device_state.is_any_update_in_progress()
@@ -81,10 +89,14 @@ def install():
     """Install a retina-node artifact from Mender.
 
     Accepts an optional 'version' in the JSON body (e.g. {"version": "v0.3.11"}).
-    Defaults to the latest stable release if omitted.
+    Defaults to the latest stable release if omitted. Refused on a desktop
+    node, before anything is read or written.
     """
     from app import DEV_MODE, app, calibrator, device_state, mender
-    from mender import DEV_VERSIONS, get_latest_stable_from_github
+    from mender import APP_MANAGED_UPDATES, DEV_VERSIONS, get_latest_stable_from_github
+
+    if is_desktop():
+        return jsonify({"error": APP_MANAGED_UPDATES}), 409
 
     body = request.get_json() or {}
     requested_version = body.get("version")
@@ -199,6 +211,7 @@ def install():
 
 
 @bp.route("/cloud-services", methods=["GET"])
+@host_only("Mender cloud services")
 def cloud_services_status():
     """Check if Mender cloud services are enabled."""
     from app import device_state
@@ -206,6 +219,7 @@ def cloud_services_status():
 
 
 @bp.route("/cloud-services", methods=["POST"])
+@host_only("Mender cloud services")
 def cloud_services_toggle():
     """Enable or disable Mender cloud services."""
     from app import device_state
@@ -222,6 +236,7 @@ def cloud_services_toggle():
 
 
 @bp.route("/check-os")
+@host_only("OS updates")
 def check_os():
     """Check for owl-os updates and install status."""
     from app import DEV_MODE, device_state, mender

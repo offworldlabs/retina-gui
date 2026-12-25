@@ -376,3 +376,22 @@ def test_identifiers_says_so_when_there_is_no_server_id(app_client, telemetry, s
     identifiers = section(app_client.get("/config").data.decode(), "identifiers")
     assert "Not assigned yet" in identifiers
     assert "None" not in identifiers.split('id="nodeServerId"')[1].split("</div>")[0]
+
+
+# ── Desktop node ───────────────────────────────────────────────
+
+
+def test_a_desktop_node_hides_the_host_only_settings(app_client, telemetry, monkeypatch):
+    monkeypatch.setenv("RETINA_PLATFORM", "desktop")
+    config = app_client.get("/config").data.decode()
+    home = app_client.get("/").data.decode()
+    setup = app_client.get("/set-up").data.decode()
+    for body in (config, home, setup):
+        for host_only in ('id="network"', 'id="ssh"', 'id="cloud"', 'id="remote"', "/network/",
+                          "/ssh-keys", "/mender/cloud-services", "/remote-access/", "/node-name",
+                          "/api/sdrconnect/ready", '<nav class="nav">', 'href="/summary"',
+                          'owl-os <span class="mono">', 'data-mode="sdrconnect"'):
+            assert host_only not in body, host_only
+    assert 'data-mode="radar"' in config and 'data-mode="spectrum"' in config
+    assert 'id="identifiers"' in config
+    assert "RETINA Node Setup" in setup

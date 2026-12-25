@@ -1,0 +1,177 @@
+name: Build retina-gui
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (e.g., v1.0.0, dev)"
+        required: true
+        default: dev
+      publish:
+        description: "Push to GHCR?"
+        required: true
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      publish:
+        required: true
+        type: string
+
+concurrency:
+  group: build-retina-gui-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}  # Native runner per architecture
+    permissions: { contents: read, packages: write }
+    env:
+      PLATFORM: ${{ matrix.platform }}
+
+    steps:
+      - name: Platform pair
+        run: echo "PLATFORM_PAIR=${PLATFORM//\//-}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build retina-gui
+        if: ${{ inputs.publish != 'true' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: false
+          load: true
+          tags: retina-gui:${{ inputs.tag }}
+          cache-from: type=registry,ref=ghcr.io/offworldlabs/retina-gui:cache-${{ env.PLATFORM_PAIR }}
+          cache-to: type=registry,ref=ghcr.io/offworldlabs/retina-gui:cache-${{ env.PLATFORM_PAIR }},mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Smoke test (docker compose, app start)
+        if: ${{ inputs.publish != 'true' }}
+        run: |
+          set -u
+          image="retina-gui:${{ inputs.tag }}"
+          tmp="${RUNNER_TEMP}/smoke"
+          mkdir -p "${tmp}"
+          docker run --rm --entrypoint docker "${image}" compose version
+          cid=$(docker run -d --network host \
+            -e RETINA_PLATFORM=desktop \
+            -e PORT=8079 \
+            -e DATA_DIR="${tmp}/retina-gui" \
+            -e USER_CONFIG_PATH="${tmp}/retina-node/config/user.yml" \
+            -e MERGED_CONFIG_PATH="${tmp}/retina-node/config/config.yml" \
+            -e RETINA_NODE_PATH="${tmp}/mender-docker-compose/current/manifests" \
+            -e NODE_ID_FILE="${tmp}/mender/node_id" \
+            -e SESSION_COOKIE_SECURE= \
+            -v "${tmp}:${tmp}" \
+            "${image}")
+          trap 'docker rm -f "${cid}" >/dev/null' EXIT
+          code=000
+          for _ in $(seq 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8079/ || true)
+            [ "${code}" != 000 ] && break
+            sleep 1
+          done
+          if [ "${code}" = 000 ] || [ "${code}" -ge 500 ]; then
+            echo "App answered ${code}"
+            docker logs "${cid}"
+            exit 1
+          fi
+          echo "App answered ${code}"
+
+      # Each architecture is pushed by digest only; the merge job below
+      # creates the tag from the two digests.
+      - name: Build and push retina-gui by digest
+        id: push
+        if: ${{ inputs.publish == 'true' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=ghcr.io/offworldlabs/retina-gui,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=registry,ref=ghcr.io/offworldlabs/retina-gui:cache-${{ env.PLATFORM_PAIR }}
+          cache-to: type=registry,ref=ghcr.io/offworldlabs/retina-gui:cache-${{ env.PLATFORM_PAIR }},mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Export digest
+        if: ${{ inputs.publish == 'true' }}
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/digests"
+          touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
+
+      - name: Upload digest
+        if: ${{ inputs.publish == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: retina-gui-digests-${{ env.PLATFORM_PAIR }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: build
+    if: ${{ inputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, packages: write }
+
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: retina-gui-digests-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create multi-arch manifest
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          sources=()
+          for digest in *; do
+            sources+=("ghcr.io/offworldlabs/retina-gui@sha256:${digest}")
+          done
+          docker buildx imagetools create \
+            -t ghcr.io/offworldlabs/retina-gui:${{ inputs.tag }} \
+            "${sources[@]}"
+
+      - name: Inspect image
+        run: |
+          docker buildx imagetools inspect ghcr.io/offworldlabs/retina-gui:${{ inputs.tag }}

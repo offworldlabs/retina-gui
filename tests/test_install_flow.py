@@ -270,6 +270,32 @@ class TestInstallBlockedDuringCalibration:
         assert 'calibrat' in json.loads(response.data)['error'].lower()
 
 
+class TestADesktopNodeLeavesUpdatesToTheApp:
+    """See docs/features/desktop-mode.md#setup-wizard"""
+
+    def test_a_desktop_node_refuses_a_stack_install(self, app_client, test_manifests_dir, monkeypatch):
+        import subprocess
+
+        import routes.mender_routes as routes_module
+        monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+        with open(os.path.join(test_manifests_dir, 'docker-compose.yaml'), 'w') as f:
+            f.write('services:\n  config-merger:\n'
+                    '    image: ghcr.io/offworldlabs/retina-config-merger:${CONFIG_MERGER_V:-v9.8.7}\n')
+        thread, run = MagicMock(), MagicMock()
+        monkeypatch.setattr(routes_module.threading, 'Thread', thread)
+        monkeypatch.setattr(subprocess, 'run', run)
+
+        response = app_client.post('/mender/install', json={'version': 'v9.8.8'})
+        assert response.status_code == 409
+        assert response.get_json() == {'error': 'Updates come from the RETINA Node desktop app'}
+        thread.assert_not_called()
+        run.assert_not_called()
+        assert app_client.get('/mender/check').get_json() == {
+            'current_version': 'v9.8.7', 'managed_by_app': True}
+        assert app_client.get('/mender/check-os').status_code == 404
+        assert app_client.post('/mender/cloud-services', json={'enabled': True}).status_code == 404
+
+
 class TestGuiInstallLeavesTheStackToTheUpdateModule:
     """The GUI install used to `docker compose down` the running stack and set
     mode to spectrum before handing over to mender-update. owl-os's fork of the

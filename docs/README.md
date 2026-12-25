@@ -20,6 +20,7 @@ shape of the app, then the feature doc for the area you are changing.
 | [features/config-editor.md](features/config-editor.md) | The schema-driven radar config editor |
 | [features/ota-updates.md](features/ota-updates.md) | Mender OS and stack updates |
 | [features/sdr-mode.md](features/sdr-mode.md) | Radar vs spectrum mode, restarting the SDRplay service |
+| [features/desktop-mode.md](features/desktop-mode.md) | The GUI as a container on a desktop node: compose rules, the SDR API restart, hidden features, the wizard, the RSPduo watchdog, the image |
 | [features/towers.md](features/towers.md) | Tower finder integration, tower presets, and the sample rate and notches that follow a tower's band |
 | [features/radar.md](features/radar.md) | The Passive Radar page and its Live and Max-Hold views |
 | [features/tracker.md](features/tracker.md) | The Tracker page, including Stored Detections |
@@ -42,7 +43,9 @@ Use this to find the doc to update when you change a file.
 | `src/mdns_peers.py`, `src/routes/fleet.py`, `src/node_name.py`, `templates/_fleet_bar.html` | [features/fleet-and-naming.md](features/fleet-and-naming.md) |
 | `src/config_schema.py`, `src/config_manager.py`, `src/form_utils.py`, `src/routes/config.py`, `templates/config.html` | [features/config-editor.md](features/config-editor.md) |
 | `src/mender.py`, `src/routes/mender_routes.py` | [features/ota-updates.md](features/ota-updates.md) |
-| `src/routes/sdr.py` | [features/sdr-mode.md](features/sdr-mode.md) |
+| `src/routes/sdr.py` | [features/sdr-mode.md](features/sdr-mode.md), and its desktop branches in [features/desktop-mode.md](features/desktop-mode.md) |
+| `src/node_platform.py`, `src/compose.py`, `src/desktop_watchdog.py` | [features/desktop-mode.md](features/desktop-mode.md) |
+| `Dockerfile`, `.dockerignore`, `.github/workflows/build-retina-gui.yml` | [features/desktop-mode.md#container-image](features/desktop-mode.md#container-image) |
 | `src/network_manager.py`, `src/routes/network.py` | No doc yet: the prose is short and stays in code. Write `features/network.md` if it grows. |
 | `src/routes/towers.py` | [features/towers.md](features/towers.md) |
 | `src/routes/radar.py`, `templates/radar.html`, `static/radar-map.js`, `static/vendor/*` | [features/radar.md](features/radar.md) |

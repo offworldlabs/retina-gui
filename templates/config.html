@@ -105,7 +105,7 @@
         <a href="#mode" data-tutorial="cfg-mode-nav">Mode</a>
         <a href="#claim">Node Claim</a>
         <a href="#contact">How We Reach You</a>
-        <a href="#network" data-tutorial="cfg-network-nav">Network</a>
+        {% if not desktop_mode %}<a href="#network" data-tutorial="cfg-network-nav">Network</a>{% endif %}
         <h3>Radar</h3>
         <a href="#cached-towers" data-tutorial="cfg-cached-nav">Cached Towers</a>
         <a href="#tower" data-tutorial="cfg-tower-nav">Tower</a>
@@ -114,12 +114,12 @@
         <a href="#truth" data-tutorial="cfg-adsb-nav">ADS-B Truth</a>
         <a href="#tar1090" data-tutorial="cfg-adsb-nav">tar1090</a>
         <h3>Other</h3>
-        <a href="#ssh" data-tutorial="cfg-ssh-nav">SSH Access</a>
+        {% if not desktop_mode %}<a href="#ssh" data-tutorial="cfg-ssh-nav">SSH Access</a>{% endif %}
         <a href="#wizard">Setup Wizard</a>
         <a href="#tutorial">Tutorial</a>
-        <h3>Support</h3>
+        {% if not desktop_mode %}<h3>Support</h3>
         <a href="#cloud">Cloud Services</a>
-        <a href="#remote">Remote Support</a>
+        <a href="#remote">Remote Support</a>{% endif %}
     </aside>
 
     {# ── Main ── #}
@@ -204,7 +204,7 @@
                 <span class="desc">What this node is called, the address that always reaches it, and the two IDs it is known by.</span>
             </div>
             <div class="cfg-body">
-                <div class="cfg-row">
+                {% if not desktop_mode %}<div class="cfg-row">
                     <div class="label-col">
                         <label for="nodeNameInput">Name</label>
                         <span class="help">
@@ -223,7 +223,7 @@
                         </div>
                         <div id="nodeNameStatus" style="font-size:12px;margin-top:6px;"></div>
                     </div>
-                </div>
+                </div>{% endif %}
                 <div class="cfg-row">
                     <div class="label-col">
                         <label>Address</label>
@@ -276,18 +276,18 @@
         <section id="mode" class="cfg-section" data-tutorial="cfg-mode">
             <div class="cfg-section-head">
                 <h2>Mode</h2>
-                <span class="desc">Switch the node between passive radar, spectrum analysis, and SDRconnect.</span>
+                <span class="desc">Switch the node between {% if desktop_mode %}passive radar and spectrum analysis.{% else %}passive radar, spectrum analysis, and SDRconnect.{% endif %}</span>
             </div>
             <div class="cfg-body">
                 <div class="toggle-row" style="padding:0;border:0;">
                     <div class="ds-segmented" id="modeSegmented" role="group" aria-label="Mode">
                         <button type="button" class="ds-segmented-btn" data-mode="radar">Radar</button>
                         <button type="button" class="ds-segmented-btn" data-mode="spectrum">Spectrum</button>
-                        <button type="button" class="ds-segmented-btn" data-mode="sdrconnect">SDRconnect</button>
+                        {% if not desktop_mode %}<button type="button" class="ds-segmented-btn" data-mode="sdrconnect">SDRconnect</button>{% endif %}
                     </div>
                     <div class="body">
                         <div class="name" id="modeLabel">Radar</div>
-                        <div class="desc">Radar runs the blah2 passive radar pipeline. Spectrum stops blah2 and starts retina-spectrum. SDRconnect stops both and starts the SDRconnect server for a remote desktop client.</div>
+                        <div class="desc">Radar runs the blah2 passive radar pipeline. Spectrum stops blah2 and starts retina-spectrum.{% if not desktop_mode %} SDRconnect stops both and starts the SDRconnect server for a remote desktop client.{% endif %}</div>
                     </div>
                     <span class="spinner-border spinner-border-sm" id="modeSpinner" style="display:none;width:.9em;height:.9em;border-width:1.5px;flex-shrink:0;"></span>
                 </div>
@@ -456,7 +456,7 @@
             </div>
         </section>
 
-        {# ── Network ── #}
+        {% if not desktop_mode %}{# ── Network ── #}
         <section id="network" class="cfg-section" data-tutorial="cfg-network">
             <div class="cfg-section-head">
                 <h2>Network</h2>
@@ -519,7 +519,7 @@
                     <span id="netConnectStatus" style="font-size:13px;"></span>
                 </div>
             </div>
-        </section>
+        </section>{% endif %}
 
         {# ════ Radar ════ #}
         <h2 class="cfg-group">Radar</h2>
@@ -616,7 +616,7 @@
                            server decides the name on every write and the browser
                            cannot send a different one.
                            See docs/features/config-editor.md#receiver-name #}
-                        <div class="label-col"><label>Name</label><span class="help">This node's name. Change it under <a href="#identifiers">Identifiers</a>.</span></div>
+                        <div class="label-col"><label>Name</label><span class="help">This node's name.{% if not desktop_mode %} Change it under <a href="#identifiers">Identifiers</a>.{% endif %}</span></div>
                         <div>
                             <div class="cfg-readonly" id="rxNameDisplay">{{ node_name or node_id }}</div>
                             {% if rx_name_err %}<div style="color:var(--danger);font-size:12px;margin-top:4px;">{{ rx_name_err }}</div>{% endif %}
@@ -850,7 +850,7 @@
 
         {# ════ Other ════ #}
         <h2 class="cfg-group">Other</h2>
-        <section id="ssh" class="cfg-section" data-tutorial="cfg-ssh">
+        {% if not desktop_mode %}<section id="ssh" class="cfg-section" data-tutorial="cfg-ssh">
             <div class="cfg-section-head">
                 <h2>SSH Access</h2>
                 <span class="desc">Public keys allowed to SSH into this node. To add SSH keys for use, please review the related GitHub file: <a href="https://github.com/offworldlabs/owl-os/blob/main/ssh_pub_keys/README.txt" target="_blank" rel="noopener">owl-os/ssh_pub_keys/README.txt</a></span>
@@ -889,7 +889,7 @@
                 <p style="color:var(--ink-3);font-size:13px;margin:14px 0 0;">No SSH keys configured.</p>
                 {% endif %}
             </div>
-        </section>
+        </section>{% endif %}
 
         {# ── Setup wizard ── #}
         <section id="wizard" class="cfg-section">
@@ -911,7 +911,7 @@
         <section id="tutorial" class="cfg-section">
             <div class="cfg-section-head">
                 <h2>Tutorial</h2>
-                <span class="desc">A guided tour of the Summary, Home and Configuration pages.</span>
+                <span class="desc">{% if desktop_mode %}A guided tour of the Home and Configuration pages.{% else %}A guided tour of the Summary, Home and Configuration pages.{% endif %}</span>
             </div>
             <div class="cfg-body" style="display:flex;align-items:center;gap:14px;">
                 <a href="/tutorial" class="ds-btn ghost" id="launchTutorialBtn">
@@ -921,7 +921,7 @@
             </div>
         </section>
 
-        {# ════ Support ════ #}
+        {% if not desktop_mode %}{# ════ Support ════ #}
         <h2 class="cfg-group">Support</h2>
         {# ── Cloud services ── #}
         <section id="cloud" class="cfg-section">
@@ -1001,7 +1001,7 @@
                     stays up to date.
                 </div>
             </div>
-        </section>
+        </section>{% endif %}
 
         {# ── Save bar (bottom of all sections) ── #}
         {% if retina_installed %}
@@ -1061,7 +1061,7 @@
     </div>
 </div>
 
-{# Bootstrap modal for cloud services disable confirmation #}
+{% if not desktop_mode %}{# Bootstrap modal for cloud services disable confirmation #}
 <div class="modal fade" id="disableCloudModal" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -1080,7 +1080,7 @@
             </div>
         </div>
     </div>
-</div>
+</div>{% endif %}
 
 {# Bootstrap modal for auto-calibration progress #}
 <div class="modal fade" id="autoCalibrateModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
@@ -1156,7 +1156,7 @@
 var NODE_URL = 'http://{{ node_id }}.local';
 var NODE_ID = {{ node_id | tojson }};
 
-// This node: rename. Saves on its own, not with the config form, so the button
+{% if not desktop_mode %}// This node: rename. Saves on its own, not with the config form, so the button
 // is type=button and posts by itself.
 (function () {
     var input  = document.getElementById('nodeNameInput');
@@ -1199,7 +1199,7 @@ var NODE_ID = {{ node_id | tojson }};
             .catch(function () { show('Could not reach the node.', false); })
             .finally(function () { save.disabled = false; });
     });
-})();
+})();{% endif %}
 
 // Mode segmented control — change is staged; applied when user clicks Apply changes
 (function() {
@@ -1475,7 +1475,7 @@ var NODE_ID = {{ node_id | tojson }};
     updateSelectedHighlight();
 })();
 
-// Network panel — status, scan, manual entry toggle, connect + poll
+{% if not desktop_mode %}// Network panel — status, scan, manual entry toggle, connect + poll
 (function() {
     var section = document.getElementById('network');
     if (!section) return;
@@ -1676,7 +1676,7 @@ var NODE_ID = {{ node_id | tojson }};
 
     loadStatus();
     scan();
-})();
+})();{% endif %}
 
 // Auto-apply after a successful save redirect. The apply runs server-side;
 // this only starts it and reports progress. See docs/features/config-editor.md#apply
@@ -1893,7 +1893,7 @@ if (window.location.search.includes('saved=1')) {
 const discardBtn = document.getElementById('discardBtn');
 if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
 
-// Cloud services toggle
+{% if not desktop_mode %}// Cloud services toggle
 (function() {
     const toggle = document.getElementById('cloudServicesToggle');
     const status = document.getElementById('cloudServicesStatus');
@@ -1947,7 +1947,7 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
         .catch(e => { status.textContent = 'Error: ' + e.message; toggle.checked = !toggle.checked; })
         .finally(() => { toggle.disabled = false; });
     }
-})();
+})();{% endif %}
 
 // Side-nav scrollspy
 (function() {
@@ -2805,7 +2805,7 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
 })();
 </script>
 
-{# ── Remote support ── #}
+{% if not desktop_mode %}{# ── Remote support ── #}
 <script>
 (function () {
     var support = document.getElementById('remoteToggle');
@@ -2868,5 +2868,5 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
         return b.shell_allowed ? 'On.' : 'Off. No session can be opened, from anywhere.';
     });
 })();
-</script>
+</script>{% endif %}
 {% endblock %}

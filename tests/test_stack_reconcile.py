@@ -146,3 +146,31 @@ class TestReconcile:
 
         assert removed == []
         assert 'could not remove' in error
+
+
+class TestDesktopNode:
+    """There the GUI is a container in this project, so a renamed retina-gui
+    may be the process running the repair. See docs/features/desktop-mode.md#compose-calls."""
+
+    def test_repair_spares_the_gui_and_names_what_it_brings_up(self, tmp_path, monkeypatch):
+        env_file = tmp_path / 'desktop.env'
+        env_file.write_text(f'DATA_DIR={tmp_path}/retina-node\n')
+        monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+        monkeypatch.setenv('RETINA_DESKTOP_ENV', str(env_file))
+        calls = []
+
+        def record(args, **kwargs):
+            calls.append(args)
+            if args[:3] == ['docker', 'ps', '-a']:
+                return ok('56f30a56ce9b_retina-gui\nb37c58b1ec89_blah2\nretina-gui\n')
+            if args[4:] == ['config', '--services']:
+                return ok('node-identity\nconfig-merger\nsdrplay-api\nblah2\nretina-gui\n')
+            return ok()
+
+        with patch('subprocess.run', side_effect=record):
+            removed, error = reconcile('/manifests')
+
+        assert (removed, error) == (['b37c58b1ec89_blah2'], None)
+        assert calls[1] == ['docker', 'rm', '-f', 'b37c58b1ec89_blah2']
+        assert calls[-1] == ['docker', 'compose', '-p', 'retina-node', 'up', '--no-deps', '-d',
+                             'config-merger', 'sdrplay-api', 'blah2']

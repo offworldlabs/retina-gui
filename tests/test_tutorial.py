@@ -297,6 +297,23 @@ def test_every_target_exists_on_its_page(app_client, fleet):
             assert target["name"] in pages[step["page"]], (step["title"], target["name"])
 
 
+def test_a_desktop_tour_stays_on_the_pages_a_desktop_node_has(app_client, fleet, monkeypatch):
+    monkeypatch.setenv("RETINA_PLATFORM", "desktop")
+    two_nodes(fleet)
+    steps = tutorial.steps_for(include_summary=True)
+    titles = [s["title"] for s in steps]
+    assert "/summary" not in {s["page"] for s in steps}
+    assert "Wi-Fi network" not in titles and "SSH Access" not in titles
+    assert (steps[-1]["page"], steps[-1]["title"], steps[-1]["targets"]) == ("/", "That's everything", [])
+    assert (steps[-1]["centred"], steps[-1]["welcome"]) == (True, False)
+    assert tutorial.payload("/", len(steps), True)["exit_url"] == "/"
+    pages = {"/": tokens_on(app_client.get("/?demo=1").data.decode()),
+             "/config": tokens_on(app_client.get("/config").data.decode())}
+    for s in steps:
+        for target in s["targets"]:
+            assert target["name"] in pages[s["page"]], (s["title"], target["name"])
+
+
 def test_no_token_is_left_without_a_step(app_client, fleet):
     """The reverse: markup tagged for a step that no longer exists."""
     two_nodes(fleet)

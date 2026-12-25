@@ -839,3 +839,78 @@ class TestStopBlah2BeforeSdrRestart:
             assert mode_module.run_config_merger_and_restart(temp_dir) is None
         assert self.RESTART in calls
         assert any('--force-recreate' in c for c in calls), "the recreate never ran"
+
+
+class TestDesktopNode:
+    """On a desktop node the GUI is a container in the stack it drives: its
+    compose calls must see the node's paths and never touch its own container.
+    See docs/features/desktop-mode.md#compose-calls."""
+
+    @pytest.fixture(autouse=True)
+    def _desktop(self, app_client, tmp_path, monkeypatch):
+        self.node_data = str(tmp_path / 'retina-node')
+        self.env_file = tmp_path / 'desktop.env'
+        self.env_file.write_text(f'# node paths\nDATA_DIR={self.node_data}\n\nDEVICE_TYPE=desktop-linux-amd64\n')
+        monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+        monkeypatch.setenv('RETINA_DESKTOP_ENV', str(self.env_file))
+
+    def test_apply_restarts_the_sdr_container_and_spares_the_gui(self, test_manifests_dir):
+        import app as app_module
+        import routes.sdr as mode_module
+        services = ('node-identity\nconfig-merger\nsdrplay-api\nblah2_api\nblah2\nblah2_web\nblah2_host\n'
+                    'tar1090\nadsb2dd\nretina-tracker\nretina-telemetry\nretina-gui\n')
+        calls = []
+
+        def run(argv, **kwargs):
+            calls.append((argv, kwargs.get('env') or {}, is_locked(app_module.DATA_DIR)))
+            stdout = services if argv[4:] == ['config', '--services'] else ''
+            return MagicMock(returncode=0, stdout=stdout, stderr='')
+
+        with patch('subprocess.run', side_effect=run):
+            assert mode_module.run_config_merger_and_restart(test_manifests_dir) is None
+
+        assert (['docker', 'compose', '-p', 'retina-node', 'restart', 'sdrplay-api'], True) in [
+            (argv, locked) for argv, _, locked in calls]
+        assert not [argv for argv, _, _ in calls if argv[0] in ('systemctl', 'pkill')]
+        compose_calls = [(argv, env) for argv, env, _ in calls if argv[:2] == ['docker', 'compose']]
+        assert not [argv for argv, _ in compose_calls if {'retina-gui', 'node-identity'} & set(argv)]
+        assert [env.get('DATA_DIR') for _, env in compose_calls] == [self.node_data] * len(compose_calls)
+        assert [argv for argv, _ in compose_calls if 'up' in argv] == [[
+            'docker', 'compose', '-p', 'retina-node', 'up', '--no-deps', '-d', '--force-recreate',
+            'config-merger', 'blah2_api', 'blah2', 'blah2_web', 'blah2_host', 'tar1090', 'adsb2dd',
+            'retina-tracker', 'retina-telemetry']]
+
+    def test_without_the_node_env_file_no_compose_command_runs(self, test_manifests_dir):
+        """Compose must never run with the GUI's own DATA_DIR instead."""
+        import routes.sdr as mode_module
+        self.env_file.unlink()
+        with patch('subprocess.run', return_value=MagicMock(returncode=0, stdout='', stderr='')) as mock_run:
+            error = mode_module.run_config_merger_and_restart(test_manifests_dir)
+        assert error is not None and str(self.env_file) in error
+        assert not [c.args[0] for c in mock_run.call_args_list if c.args[0][:2] == ['docker', 'compose']]
+
+        # A readable file without DATA_DIR would leave the GUI's own in the environment.
+        self.env_file.write_text('RETINA_DATA_ROOT=/srv/retina\nCONFIG_DIR=/srv/retina/config\n')
+        with patch('subprocess.run', return_value=MagicMock(returncode=0, stdout='', stderr='')) as mock_run:
+            error = mode_module.run_config_merger_and_restart(test_manifests_dir)
+        assert error is not None and f'{self.env_file} has no DATA_DIR line' in error
+        assert not [c.args[0] for c in mock_run.call_args_list if c.args[0][:2] == ['docker', 'compose']]
+
+    def test_return_to_radar_on_a_desktop_node_restarts_the_radar(self, test_manifests_dir):
+        """The container has only the docker CLI. The SDRconnect stop raised there, so wizard completion,
+        install recovery and the leave beacon never stopped blah2, restarted the SDR API or brought the radar up."""
+        import routes.sdr as mode_module
+        calls = []
+
+        def run(argv, **kwargs):
+            calls.append(argv)
+            if argv[0] != 'docker':
+                raise FileNotFoundError(2, 'No such file or directory', argv[0])
+            return MagicMock(returncode=0, stdout='', stderr='')
+
+        with patch('subprocess.run', side_effect=run):
+            mode_module.enforce_radar_mode(test_manifests_dir)
+        dc = ['docker', 'compose', '-p', 'retina-node']
+        assert calls == [dc + ['stop', 'retina-spectrum'], dc + ['rm', '-sf', 'retina-spectrum'], dc + ['stop', 'blah2'],
+                         dc + ['restart', 'sdrplay-api'], dc + ['up', '--no-deps', '-d', '--force-recreate',
+                         'config-merger', 'blah2', 'blah2_api', 'blah2_web', 'blah2_host', 'retina-tracker']]

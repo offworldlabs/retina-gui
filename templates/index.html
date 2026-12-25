@@ -24,7 +24,7 @@
 
     {% if setup_needed or setup_in_progress %}
     <div class="setup-banner">
-        <h5>Welcome to OWL-OS</h5>
+        <h5>Welcome to {{ 'RETINA Node' if desktop_mode else 'OWL-OS' }}</h5>
         {% if setup_in_progress %}
         <p>Setup is not yet complete.</p>
         <a href="/set-up" class="ds-btn accent">Resume Setup</a>
@@ -117,7 +117,7 @@
             <iframe id="spectrumFrame" class="spectrum-frame" src="" frameborder="0" style="display:none"></iframe>
         </div>
     </section>
-    {% elif mode == 'sdrconnect' %}
+    {% elif mode == 'sdrconnect' and not desktop_mode %}
     <section>
         <div class="section-head"><h2>SDRconnect</h2></div>
         <div class="svc-card" style="max-width:480px;">
@@ -325,7 +325,7 @@ document.querySelectorAll('.svc-card[data-port]').forEach(function(el) {
 })();
 </script>
 {% endif %}
-{% if mode == 'sdrconnect' %}
+{% if mode == 'sdrconnect' and not desktop_mode %}
 <script>
 (function() {
     var statusPill = document.getElementById('sdrconnectStatus');

@@ -14,6 +14,8 @@ Every owl node on a LAN finds the others over mDNS (DNS-SD), and every page reti
 | [routes/config.py](../../src/routes/config.py) | `POST /node-name`, the rename endpoint behind the name field on `/config`. |
 | owl-mdns-identity (owl-os) | Writes the `_owl-node._tcp` service file at boot and again on rename. |
 
+A desktop node has no mDNS: it browses no peers, draws no fleet bar, serves no Summary page and cannot be named. See [desktop-mode.md](desktop-mode.md#hidden-features).
+
 ## Node addresses
 
 Each node has two mDNS names:

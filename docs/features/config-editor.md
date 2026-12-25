@@ -134,6 +134,9 @@ checked against, who can help with it), not how the settings are stored. Support
 set once and rarely revisited. Testing is first because the person tuning detection returns to
 it after every change.
 
+A desktop node hides the Network, SSH Access, Cloud Services and Remote Support sections and the
+node-name field. See [desktop-mode.md](desktop-mode.md#hidden-features).
+
 `#configForm`, the form Apply changes submits, wraps the Radar and ADS-B groups and nothing else.
 Every other section has inputs or forms of its own, so it has to stay outside: a form cannot
 contain another form, and an Enter key in a contact box would otherwise submit the radar settings.

@@ -84,6 +84,11 @@ point of it.
 `STEPS` lists every step in tour order: the welcome, then Summary, then Home, then Configuration,
 then one closing step back on Summary.
 
+A desktop node serves no Summary page, so its run never tours Summary. It leaves out the steps
+marked `host_only` (Wi-Fi network and SSH Access), says only Radar and Spectrum in the Mode step,
+says "Click Config in the bar at the top" in the Open Configuration step, and closes on Home with
+a centred card, so Finish returns to Home. See [desktop-mode.md](desktop-mode.md#hidden-features).
+
 ### The welcome
 
 Every run opens with a greeting card that points at nothing: "Welcome, <name>!" and two
@@ -101,6 +106,9 @@ breaks anywhere, so a long first name with no spaces stays inside the card), kee
 it out of the margin column (`margins` returns null for it, as for a picture step) so it sits in
 the middle of the dimmed page, and does not show the "nothing to point at" note, which is for a
 targeted region that happens to be off the page, not for a step that has no target by design.
+The `centred` flag, which every step carries, marks a centred card that is not the welcome: only a
+desktop node's closing step has it. It gets the same centring and no missing note, while
+`tut-welcome` stays with the welcome.
 
 The Summary steps run only when there is more than one node. With a single node the Summary page
 has one card and nothing to choose between, so the run starts on Home.
