@@ -16,7 +16,6 @@ import shutil
 import subprocess
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
 
 import requests as http_requests
 
@@ -154,47 +153,6 @@ class PeerDirectory:
     def count(self):
         """How many nodes are present, including this one."""
         return len(self.peers())
-
-    def ask_peers(self):
-        """Ask every other known node for its /healthz now, all at once.
-
-        Includes nodes `peers()` hides for not answering. Returns a list of
-        {"node_id", "name", "healthz", "answered"}: without an answer within
-        PROBE_TIMEOUT_SECONDS, healthz is the last good body, or None.
-        See docs/features/fleet-and-naming.md#asking-peers-on-demand.
-        """
-        with self._lock:
-            targets = [dict(p) for p in self._peers.values() if not p["is_self"]]
-        targets.sort(key=sort_key)
-        if not targets:
-            return []
-
-        if self._fixture_path:
-            fresh = [p["healthz"] if p["alive"] else None for p in targets]
-        else:
-            pool = ThreadPoolExecutor(max_workers=len(targets))
-            asked = [pool.submit(self._probe_peer, p["address"] or p["hostname"])
-                     for p in targets]
-            # Bounded here as well as in the request: requests' timeout does
-            # not cover a slow .local lookup.
-            wait(asked, timeout=PROBE_TIMEOUT_SECONDS)
-            pool.shutdown(wait=False, cancel_futures=True)
-            fresh = []
-            for peer, future in zip(targets, asked):
-                payload = None
-                if future.done() and not future.cancelled():
-                    if future.exception():
-                        print(f"mdns_peers: asking {peer['node_id']} failed: "
-                              f"{future.exception()}", flush=True)
-                    else:
-                        _, payload = future.result()
-                fresh.append(payload)
-
-        return [{"node_id": peer["node_id"],
-                 "name": peer["friendly_name"] or peer["node_id"],
-                 "healthz": peer["healthz"] if payload is None else payload,
-                 "answered": payload is not None}
-                for peer, payload in zip(targets, fresh)]
 
     # ── Browsing ───────────────────────────────────────────────
 
