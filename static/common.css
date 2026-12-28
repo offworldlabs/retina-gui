@@ -530,7 +530,8 @@ h1, h2, h3, h4, h5, h6 {
    The tracker ships before it is finished. A scope full of coloured tracks
    reads as a finished instrument unless something says otherwise, so the
    chip rides both the page heading and the link that leads there. Amber,
-   not red: unfinished is not broken. */
+   not red: unfinished is not broken. The Home page's ADS-B Map and Fleet
+   Map cards carry it too, on the card only: those pages are not this app's. */
 .beta-chip {
     display: inline-block;
     padding: 1px 7px;

@@ -9,11 +9,12 @@ def card_names(body):
 
 
 def test_the_cards_run_from_the_live_views_to_the_controller(app_client):
-    """Controller is last: it is the way into everything the others do not
-    cover. Demo mode, because the cards are only drawn once the radar is
+    """Controller is the last of the node's own cards: it is the way into
+    everything the others do not cover. Fleet Map, which leaves the node,
+    follows it. Demo mode, because the cards are only drawn once the radar is
     installed."""
     body = app_client.get("/?demo=1").data.decode()
-    assert card_names(body) == ["Passive Radar", "ADS-B Map", "Tracker", "Controller"]
+    assert card_names(body) == ["Passive Radar", "ADS-B Map", "Tracker", "Controller", "Fleet Map"]
 
 
 def test_the_tracker_card_says_how_much_it_keeps(app_client):
@@ -90,3 +91,29 @@ def test_an_unexpected_reference_cannot_change_the_address():
     """The reference comes from the server, but it is put into a path."""
     from routes.fleet import DASHBOARD_URL, node_dashboard_url
     assert node_dashboard_url("nd/../x?y=1#z") == DASHBOARD_URL + "/nodes/nd%2F..%2Fx%3Fy%3D1%23z"
+
+
+def test_the_fleet_map_card_opens_the_network_map_on_the_dashboard(app_client):
+    """After the node's own cards, in a new tab, on the same site as the banner's button."""
+    from routes.fleet import DASHBOARD_URL, FLEET_MAP_URL
+
+    body = app_client.get("/?demo=1").data.decode()
+    names = re.findall(r'<div class="svc-name">([^<]+)</div>', body)
+    assert names[-2:] == ["Controller", "Fleet Map"]
+    card = body.split("data-fleet-map")[0].rsplit("<a ", 1)[1]
+    assert f'href="{FLEET_MAP_URL.replace("&", "&amp;")}"' in card and 'target="_blank"' in card and 'rel="noopener"' in card
+    assert FLEET_MAP_URL == DASHBOARD_URL + "/map#lat=39.2663&lon=-95.3613&z=4&layers=ltsdu"
+
+
+def test_the_fleet_map_card_shows_before_the_radar_is_deployed(app_client):
+    body = app_client.get("/").data.decode()
+    if "Not yet deployed." in body:
+        assert "data-fleet-map" in body
+
+
+def test_the_tracker_and_both_maps_are_marked_beta(app_client):
+    """The chip sits in the card's heading, beside the name."""
+    body = app_client.get("/?demo=1").data.decode()
+    services = body.split('<div class="svc-grid">')[-1].split("</section>")[0]
+    marked = re.findall(r'<div class="svc-name">([^<]+)</div>\s*<span class="beta-chip">Beta</span>', services)
+    assert marked == ["ADS-B Map", "Tracker", "Fleet Map"]
