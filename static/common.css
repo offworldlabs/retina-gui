@@ -1514,3 +1514,51 @@ main > .cfg-group:first-of-type { margin-top: 0; }
 .dlg-input-row .ds-input { width: 120px; }
 .dlg-err { font-size: 12px; color: var(--color-danger); }
 .dlg-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px 14px; }
+
+/* ── Approach warning ── developer mode only. See docs/features/approach-warning.md
+   Green: identified by ADS-B. Orange: not. A card keeps its colour through every stage. */
+.aw-stack { position: fixed; top: 112px; right: 18px; z-index: 2000; display: flex; flex-direction: column; gap: 10px; width: 300px; max-width: calc(100vw - 36px); }
+.aw { --aw: #d9861c; --aw-ink: #b06a0c; position: relative; background: var(--surface, #fff); border: 1px solid var(--line-strong, #d9dee5); border-left: 4px solid var(--aw); border-radius: 10px; box-shadow: 0 8px 24px rgba(20, 30, 50, .18); padding: 12px 14px; }
+.aw.aw-identified { --aw: #2e9e62; --aw-ink: #23804e; }
+.aw-x { position: absolute; top: 3px; right: 4px; border: 0; background: none; font-size: 18px; line-height: 1; color: var(--ink-3, #7a8594); cursor: pointer; padding: 5px 7px; }
+.aw-l1 { font-size: 14px; font-weight: 600; color: var(--ink, #1b2430); padding-right: 22px; }
+.aw-l1 b { color: var(--aw-ink); }
+.aw-lost-tag { display: inline-block; margin-top: 5px; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-2, #3c4858); background: var(--surface-2, #eceff3); border: 1px dashed var(--ink-3, #7a8594); }
+.aw-l2 { font-size: 13px; color: var(--ink-2, #3c4858); margin-top: 5px; }
+.aw-l3 { font-size: 13px; color: var(--ink-2, #3c4858); margin-top: 2px; display: flex; justify-content: space-between; align-items: baseline; min-height: 20px; }
+.aw-t { font-family: var(--font-mono, ui-monospace, monospace); font-weight: 600; font-size: 15px; color: var(--ink, #1b2430); }
+.aw-dist { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.aw-far { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; font-weight: 600; color: var(--ink, #1b2430); min-width: 68px; }
+.aw-track { flex: 1; display: flex; align-items: center; min-width: 0; }
+.aw-track i { display: block; height: 3px; background: var(--aw); border-radius: 2px; transition: width .1s linear; }
+.aw-head { color: var(--aw); font-size: 13px; line-height: 1; margin-left: -1px; }
+.aw-warn { color: var(--aw); font-size: 17px; line-height: 1; margin-left: -2px; }
+.aw-warn[hidden] { display: none; }
+.aw.aw-lost { border-left-style: dashed; }
+.aw.aw-lost .aw-track i { background: repeating-linear-gradient(90deg, var(--aw) 0 6px, transparent 6px 10px); }
+.aw.aw-lost .aw-t, .aw.aw-lost .aw-far { color: var(--ink-3, #7a8594); }
+.aw-lost-tag[hidden] { display: none; }
+/* The Warning Mode pill, in the top bar. See docs/features/approach-warning.md#the-pill */
+.wm-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; white-space: nowrap; flex-shrink: 0; font-size: 11.5px; font-weight: 600; letter-spacing: .01em; color: #23804e; background: #eaf6ef; border: 1px solid #bfe3cf; text-decoration: none; }
+.wm-pill:hover { color: #23804e; text-decoration: none; }
+.wm-pill[hidden], .wm-pill b[hidden] { display: none; }
+.wm-pill i { width: 7px; height: 7px; border-radius: 50%; background: #2e9e62; box-shadow: 0 0 0 3px rgba(46, 158, 98, .22); }
+.wm-pill b { background: #2e9e62; color: #fff; border-radius: 999px; padding: 0 6px; font-size: 10.5px; margin-left: 2px; }
+.wm-pill.wm-unfed, .wm-pill.wm-unfed:hover { color: #8a5a0a; background: #fdf3df; border-color: #f0d9a8; }
+.wm-pill.wm-unfed i { background: #d9861c; box-shadow: 0 0 0 3px rgba(217, 134, 28, .22); }
+.wm-pill.wm-floating { position: fixed; top: 12px; right: 18px; z-index: 2000; }
+/* On a phone the bar's items stack; the pill sits beside the brand, not on a row of its own. */
+@media (max-width: 700px) { nav.nav .wm-pill { position: absolute; top: 14px; right: 16px; } }
+/* Minimized approach cards: one line. See docs/features/approach-warning.md#minimized-cards */
+.aw-m { position: absolute; top: 3px; right: 28px; border: 0; background: none; font-size: 17px; line-height: 1; color: var(--ink-3, #7a8594); cursor: pointer; padding: 5px 7px; }
+.aw-x:hover, .aw-m:hover { color: var(--ink, #1b2430); background: var(--surface-2, #eceff3); border-radius: 5px; }
+.aw-l1 { padding-right: 46px; }
+.aw-mini { display: none; align-items: baseline; gap: 10px; padding-right: 46px; font-size: 13px; color: var(--ink-2, #3c4858); }
+.aw-mini b { color: var(--aw-ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.aw-mini-d { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; white-space: nowrap; margin-left: auto; }
+.aw-mini .aw-t { font-size: 13px; min-width: 34px; text-align: right; }
+.aw.aw-min { padding: 7px 14px; }
+.aw.aw-min .aw-mini { display: flex; }
+.aw.aw-min .aw-l1, .aw.aw-min .aw-l2, .aw.aw-min .aw-l3, .aw.aw-min .aw-dist, .aw.aw-min .aw-lost-tag { display: none; }
+.aw.aw-min .aw-x, .aw.aw-min .aw-m { top: 1px; }
+.aw-stack.aw-scroll { max-height: calc(100vh - 124px); overflow-y: auto; }

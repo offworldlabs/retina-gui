@@ -48,7 +48,7 @@ FIRST_BOOT_PROCESS = {
 def post(app_client, **changes):
     data = dict(UNCHANGED)
     data.update({f"process.{k}": v for k, v in changes.items()})
-    return app_client.post("/config/processing/save", data=data, follow_redirects=False)
+    return app_client.post("/developer/processing/save", data=data, follow_redirects=False)
 
 
 def load(path):
@@ -68,7 +68,7 @@ def first_boot_user(user_config_file):
 
 @pytest.fixture
 def page(app_client):
-    return app_client.get("/config").data.decode()
+    return app_client.get("/developer").data.decode()
 
 
 def processing(page):
@@ -78,8 +78,9 @@ def processing(page):
 # ── The page ───────────────────────────────────────────────────
 
 
-def test_the_section_is_the_first_on_the_page(page):
-    assert re.findall(r'<section id="([^"]+)"', page)[0] == "processing"
+def test_the_section_is_on_the_developer_tab_under_drone_testing(page):
+    assert re.findall(r'<section id="([^"]+)"', page)[:2] == ["profile", "processing"]
+    assert page.index('<h2 class="cfg-group">Drone Testing</h2>') < page.index('<section id="profile"')
 
 
 def test_the_fields_show_the_running_values(page):
@@ -118,7 +119,7 @@ def test_a_node_without_a_process_section_still_renders(app_client, config_files
     del merged["process"]
     with open(merged_path, "w") as f:
         yaml.dump(merged, f)
-    response = app_client.get("/config")
+    response = app_client.get("/developer")
     assert response.status_code == 200
     assert 'name="process.detection_minDoppler"' in response.data.decode()
 
@@ -129,7 +130,7 @@ def test_a_node_without_a_process_section_still_renders(app_client, config_files
 def test_a_save_writes_only_what_changed_and_applies(app_client, user_config_file):
     response = post(app_client, detection_minDoppler="5", detection_maxReportedDoppler="150")
     assert response.status_code == 302
-    assert response.headers["Location"].endswith("/config?saved=1")
+    assert response.headers["Location"].endswith("/developer?saved=1")
     assert load(user_config_file)["process"] == {
         "detection": {"minDoppler": 5, "maxReportedDoppler": 150}}
 
@@ -174,7 +175,7 @@ def test_pfa_is_stored_as_a_number_however_it_is_typed(app_client, user_config_f
 def test_an_unchecked_clutter_filter_is_saved_as_off(app_client, user_config_file):
     data = dict(UNCHANGED)
     del data["process.clutter_enable"]
-    app_client.post("/config/processing/save", data=data)
+    app_client.post("/developer/processing/save", data=data)
     assert load(user_config_file)["process"] == {"clutter": {"enable": False}}
 
 

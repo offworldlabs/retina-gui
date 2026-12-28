@@ -23,6 +23,7 @@ shape of the app, then the feature doc for the area you are changing.
 | [features/towers.md](features/towers.md) | Tower finder integration, tower presets, and the sample rate and notches that follow a tower's band |
 | [features/radar.md](features/radar.md) | The Passive Radar page and its Live and Max-Hold views |
 | [features/tracker.md](features/tracker.md) | The Tracker page, including Stored Detections |
+| [features/approach-warning.md](features/approach-warning.md) | The approach warning box (developer mode) |
 | [operations/node-files.md](operations/node-files.md) | Where retina-gui lives on a node, the files it reads and writes, environment variables, the CARTO key |
 | [history/](history/README.md) | The original pre-implementation plans, kept as an archive |
 
@@ -46,6 +47,7 @@ Use this to find the doc to update when you change a file.
 | `src/network_manager.py`, `src/routes/network.py` | No doc yet: the prose is short and stays in code. Write `features/network.md` if it grows. |
 | `src/routes/towers.py` | [features/towers.md](features/towers.md) |
 | `src/routes/radar.py`, `templates/radar.html`, `static/radar-map.js`, `static/vendor/*` | [features/radar.md](features/radar.md) |
+| `src/approach.py`, `static/approach-warning.js` | [features/approach-warning.md](features/approach-warning.md) |
 | `src/plot_axes.py` | [features/tracker.md#axis-bounds](features/tracker.md#axis-bounds), [features/radar.md#axes](features/radar.md#axes) |
 | `src/routes/tracker.py`, `src/retina_tracker_client.py`, `templates/tracker.html`, `static/tracker-wedge.js`, `static/tracker-stored.js`, `static/units.js`, `static/scope-controls.js` | [features/tracker.md](features/tracker.md) |
 | `systemd/*.service`, anything under `/data/retina-gui` | [operations/node-files.md](operations/node-files.md) |

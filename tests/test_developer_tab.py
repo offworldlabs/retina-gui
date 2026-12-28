@@ -196,3 +196,97 @@ def test_the_page_offers_download_beside_delete(app_client, developer_mode):
 def test_the_delayed_start_is_always_in_view(app_client, developer_mode):
     page = app_client.get("/developer").data.decode()
     assert "Or start later" in page and "<details" not in page
+
+
+# ── Detection profiles ─────────────────────────────────────────
+
+
+def test_every_profile_is_a_valid_processing_save():
+    """A profile only fills the form, so each must pass what the save checks."""
+    from config_schema import PROCESSING_EDITABLE_FIELDS, ProcessingFormConfig, model_values
+
+    base = {"detection_minDoppler": 15, "detection_minDelay": 5, "ambiguity_delayMax": 400,
+            "detection_pfa": 1e-5, "detection_nTrain": 6, "detection_nGuard": 2,
+            "detection_nCentroid": 6, "clutter_enable": True}
+    editable = {name for name, _ in PROCESSING_EDITABLE_FIELDS}
+    assert [p["id"] for p in developer.DETECTION_PROFILES] == ["drone", "plane", "all"]
+    for profile in developer.DETECTION_PROFILES:
+        values = model_values(ProcessingFormConfig(**{**base, **profile["values"]}))
+        assert developer._processing_errors(values) == {}, profile["id"]
+        assert set(profile["values"]) <= editable
+
+
+def test_the_page_lists_the_three_profiles_with_their_differences(app_client, developer_mode):
+    page = app_client.get("/developer").data.decode()
+    section = page.split('<section id="profile"')[1].split("</section>")[0]
+    for profile in developer.DETECTION_PROFILES:
+        assert f'data-profile="{profile["id"]}"' in section
+        assert profile["summary"] in section
+    assert "Minimum Doppler" in section and "no limit" in section
+    assert "<form" not in section  # it fills the Processing form, and saves nothing itself
+
+
+def test_a_save_is_refused_during_the_setup_wizard(app_client, developer_mode, monkeypatch):
+    from app import device_state
+    monkeypatch.setattr(device_state, "is_setup_wizard_in_progress", lambda: True)
+    response = app_client.post("/developer/processing/save", data={})
+    assert response.status_code == 302 and response.headers["Location"].endswith("/set-up")
+
+
+# ── Detections download ────────────────────────────────────────
+
+
+class _Sse:
+    def __init__(self, chunks): self.chunks = chunks
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def raise_for_status(self): pass
+    def iter_content(self, chunk_size=None): return iter(self.chunks)
+
+
+def test_the_download_is_a_404_outside_developer_mode(app_client):
+    assert app_client.get("/developer/detections/download").status_code == 404
+
+
+def test_the_download_wraps_the_snapshot_untouched_under_a_header(app_client, developer_mode, monkeypatch):
+    import json
+    asked = {}
+
+    def get(url, params=None, stream=False, timeout=None):
+        asked.update(url=url, params=params)
+        return _Sse([b"event: snapshot\ndata: {\"tracks\": {}, \"detections\":", b" {}}\n\n", b": keepalive\n\n"])
+    monkeypatch.setattr(developer.requests, "get", get)
+    response = app_client.get("/developer/detections/download?window=900")
+    assert response.status_code == 200 and asked["params"] == {"window": 900}
+    assert asked["url"].endswith("/events")
+    assert 'attachment; filename="detections-' in response.headers["Content-Disposition"]
+    assert response.headers["Content-Disposition"].endswith('-900s.json"')
+    body = json.loads(response.data)
+    assert body["snapshot"] == {"tracks": {}, "detections": {}}
+    assert body["requested_window_s"] == 900 and "process" in body["settings"]
+    assert b'"snapshot": {"tracks": {}, "detections": {}}' in response.data
+
+
+def test_a_download_with_no_tracker_or_no_snapshot_is_a_502(app_client, developer_mode, monkeypatch):
+    def refuse(*a, **k):
+        raise requests.ConnectionError("refused")
+    monkeypatch.setattr(developer.requests, "get", refuse)
+    assert app_client.get("/developer/detections/download").status_code == 502
+    monkeypatch.setattr(developer.requests, "get", lambda *a, **k: _Sse([b": keepalive\n\n"]))
+    assert app_client.get("/developer/detections/download").status_code == 502
+    monkeypatch.setattr(developer.requests, "get", lambda *a, **k: _Sse([b"data: not json\n\n"]))
+    assert app_client.get("/developer/detections/download").status_code == 502
+
+
+def test_the_page_has_its_sections_in_order(app_client, developer_mode):
+    import re
+    page = app_client.get("/developer").data.decode()
+    assert re.findall(r'<h2 class="cfg-group">([^<]+)</h2>', page) == ["Drone Testing", "Data", "Recording"]
+    assert re.findall(r'<section id="([^"]+)"', page) == ["profile", "processing", "approach", "detections"]
+
+
+def test_the_approach_section_has_the_switch_and_the_units_choice(app_client, developer_mode):
+    page = app_client.get("/developer").data.decode()
+    section = page.split('<section id="approach"')[1].split("</section>")[0]
+    assert 'id="approachOn"' in section
+    assert 'id="approachUnits"' in section and 'value="imperial"' in section and 'value="metric"' in section

@@ -7,9 +7,10 @@ See docs/features/tracker.md#why-the-page-is-proxied.
 import json
 import math
 import re
+import time
 
 import requests
-from flask import Blueprint, Response, jsonify, redirect, render_template, request, stream_with_context
+from flask import Blueprint, Response, abort, jsonify, redirect, render_template, request, stream_with_context
 
 from plot_axes import SPEED_OF_LIGHT, axis_bounds
 
@@ -189,6 +190,90 @@ def data():
     except requests.RequestException as e:
         return jsonify({"error": f"tracker unreachable: {e.__class__.__name__}"}), 502
     return jsonify({"error": "no snapshot"}), 502
+
+
+# One upstream read serves every tab polling within this long.
+APPROACH_CACHE_S = 0.8
+_approach_cache = {"at": 0.0, "body": None}
+
+
+# The ADS-B source's own aircraft list says what kind each aircraft is.
+ADSB_CATEGORY_CACHE_S = 15
+ADSB_CATEGORY_TIMEOUT_S = 1.5
+_category_cache = {"at": 0.0, "by_hex": {}}
+
+
+def _adsb_categories(config):
+    """ADS-B hex to emitter category, from the tar1090 server the config names.
+
+    Best effort: any failure is an empty answer, and the card then says
+    "Aircraft" rather than guessing a kind. See docs/features/approach-warning.md#the-label.
+    """
+    now = time.monotonic()
+    if now - _category_cache["at"] < ADSB_CATEGORY_CACHE_S:
+        return _category_cache["by_hex"]
+    by_hex = {}
+    host = (((config.get("truth", {}) or {}).get("adsb", {}) or {}).get("tar1090") or "").strip().rstrip("/")
+    if host:
+        url = host if host.startswith(("http://", "https://")) else f"http://{host}"
+        try:
+            r = requests.get(f"{url}/data/aircraft.json", timeout=ADSB_CATEGORY_TIMEOUT_S)
+            r.raise_for_status()
+            for aircraft in r.json().get("aircraft") or []:
+                if aircraft.get("hex") and aircraft.get("category"):
+                    by_hex[str(aircraft["hex"]).strip().lower().lstrip("~")] = aircraft["category"]
+        except (requests.RequestException, ValueError, AttributeError):
+            by_hex = {}
+    _category_cache.update(at=now, by_hex=by_hex)
+    return by_hex
+
+
+def warnings_need_kind(snapshot):
+    """Whether any track is ADS-B matched, so the category lookup is worth making."""
+    return any((tr.get("meta") or {}).get("adsb_hex") for tr in ((snapshot or {}).get("tracks") or {}).values())
+
+
+@bp.route("/approach.json")
+def approach_warnings():
+    """Tracks closing on the node, for the approach warning box on every page.
+
+    Developer mode only (404 otherwise). Reads one 60 s snapshot the way
+    /tracker/data.json does. See docs/features/approach-warning.md.
+    """
+    import approach
+    from app import app, config_mgr, device_state
+
+    if not device_state.is_developer_mode():
+        abort(404)
+    now = time.monotonic()
+    if _approach_cache["body"] is not None and now - _approach_cache["at"] < APPROACH_CACHE_S:
+        return jsonify(_approach_cache["body"])
+
+    snapshot = None
+    try:
+        with requests.get(_tracker_url("/events"), params={"window": MIN_VIEW_WINDOW_S}, stream=True,
+                          timeout=(CONNECT_TIMEOUT_S, CONTROL_TIMEOUT_S)) as upstream:
+            upstream.raise_for_status()
+            for line in upstream.iter_lines(decode_unicode=True):
+                if line and line.startswith("data: "):
+                    snapshot = json.loads(line[6:])
+                    break
+    except (requests.RequestException, ValueError):
+        return jsonify({"available": False, "warnings": [], "leaving": []})
+
+    rx, config = None, {}
+    try:
+        config = config_mgr.load_merged_config() or {}
+        loc = (config.get("location", {}) or {}).get("rx", {}) or {}
+        if _number(loc.get("latitude")) and _number(loc.get("longitude")):
+            rx = (loc["latitude"], loc["longitude"])
+    except Exception as e:
+        app.logger.warning(f"Approach warning: config unavailable: {e}")
+    warnings, leaving = approach.assess(snapshot, rx, now_ms=time.time() * 1000,
+                                        categories=_adsb_categories(config) if warnings_need_kind(snapshot) else None)
+    body = {"available": True, "warnings": warnings, "leaving": leaving}
+    _approach_cache.update(at=now, body=body)
+    return jsonify(body)
 
 
 @bp.route("/clear", methods=["POST"])
