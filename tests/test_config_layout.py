@@ -250,6 +250,52 @@ def test_the_center_frequency_reports_its_own_error_where_it_is_shown(app_client
     assert "is-invalid" in field
 
 
+@pytest.mark.parametrize("bad", ["-5", "0", "999", "2000000001"])
+def test_a_center_frequency_the_sdr_cannot_tune_is_refused_and_not_saved(app_client, telemetry, user_config_file, bad):
+    """The browser's own check can be bypassed, so the server has to hold the range."""
+    import yaml
+
+    with open(user_config_file) as f:
+        before = yaml.safe_load(f)
+    page = app_client.post("/config/save", data={"capture.fc": bad}).data.decode()
+    field = [f for f in named_fields(section(page, "tower")) if field_name(f) == "capture.fc"][0]
+    assert "is-invalid" in field
+    with open(user_config_file) as f:
+        assert yaml.safe_load(f) == before
+
+
+def test_the_center_frequency_box_carries_the_tuning_range(page):
+    from config_schema import FC_MAX_HZ, FC_MIN_HZ
+
+    field = [f for f in named_fields(section(page, "tower")) if field_name(f) == "capture.fc"][0]
+    assert f'min="{FC_MIN_HZ}"' in field and f'max="{FC_MAX_HZ}"' in field
+
+
+@pytest.mark.parametrize("good", [1000, 98100000, 503000000, 2000000000])
+def test_the_tuning_range_takes_every_frequency_a_node_uses(good):
+    from config_schema import CaptureFormConfig
+
+    fields = {"fs": 2000000, "device_type": "RspDuo", "device_agcSetPoint": -60, "device_gainReductionA": 40,
+              "device_gainReductionB": 40, "device_lnaState": 4, "device_dabNotch": True, "device_rfNotch": True,
+              "device_bandwidthNumber": 0}
+    assert CaptureFormConfig(fc=good, **fields).fc == good
+
+
+def test_a_staged_mode_change_counts_as_an_unsaved_change(page):
+    """Mode is not a form field, so the counter has to be told about it."""
+    assert "mode.dataset.staged === '1'" in page
+    assert "segmented.dataset.staged = selectedMode !== loadedMode ? '1' : ''" in page
+    assert "document.addEventListener('owl:mode-staged', update)" in page
+
+
+def test_the_mode_row_can_wrap_on_a_narrow_screen(page):
+    assert 'class="toggle-row mode-row"' in section(page, "mode")
+    import os
+
+    with open(os.path.join(os.path.dirname(__file__), "..", "static", "common.css")) as f:
+        assert ".toggle-row.mode-row { flex-wrap: wrap; }" in f.read()
+
+
 def test_cached_towers_holds_the_tower_list_and_no_radar_field(page):
     cached = section(page, "cached-towers")
     assert 'id="towerPresetSelect"' in cached and 'id="towerManageList"' in cached
