@@ -45,6 +45,13 @@ PRIMER_URL = ""
 DASHBOARD_URL = "https://app.retina.fm"
 
 
+# The dashboard's map of the whole network, opened on the continental United States with the
+# dashboard's default layers. The fragment is the dashboard's own (retina-server), not ours:
+# position, zoom and layer letters. The Home page's Fleet Map card.
+# See docs/architecture.md#home-page.
+FLEET_MAP_URL = f"{DASHBOARD_URL}/map#lat=39.2663&lon=-95.3613&z=4&layers=ltsdu"
+
+
 def node_dashboard_url(node_ref):
     """This node's own page on the dashboard, or None without a node_ref.
 
