@@ -593,7 +593,7 @@ and the Units toggle. See [Shared controls](features/tracker.md#shared-controls)
 
 `/summary` ([routes/fleet.py](../src/routes/fleet.py),
 [templates/summary.html](../templates/summary.html)) is fleet scope, not node scope, so it
-blanks the node sub-nav: Home and Config would be about whichever node served the page. It has:
+blanks the node sub-nav: Views, Node and Radar would be about whichever node served the page. It has:
 
 - **Nodes on this network**: one card per discovered node. The whole card is the link, like a
   banner tab. The node ID is always on the card because it is what support asks for; with no
@@ -681,7 +681,7 @@ in `routes/fleet.py` is set.
 
 [base.html](../templates/base.html) has two navigation rows: the fleet bar (which node, or the
 fleet-wide Summary) and a sub-nav (which page of that node). The sub-nav is blanked by pages not
-scoped to one node (Summary) and by the setup wizard, where Home and Config are unreachable until
+scoped to one node (Summary) and by the setup wizard, where Home and the two settings pages are unreachable until
 setup finishes. The footer shows the node ID and versions, and a Sign out button only on the
 owner pathway; the LAN has no session to end.
 

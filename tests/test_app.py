@@ -208,8 +208,12 @@ class TestConfigPageRoute:
         response = app_client_no_retina.get('/config')
         assert response.status_code == 200
         assert b'retina-node is installed' in response.data
-        # Cloud Services should still be visible
+        # Cloud Services should still be visible, on the node page, which
+        # works without the radar and so carries no such message.
+        response = app_client_no_retina.get('/config/node')
+        assert response.status_code == 200
         assert b'Cloud Services' in response.data
+        assert b'retina-node is installed' not in response.data
         assert b'cloudServicesToggle' in response.data
 
     def test_config_shows_apply_button(self, app_client):

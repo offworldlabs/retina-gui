@@ -700,6 +700,7 @@ def test_the_password_is_never_rendered(live):
     _sign_in(live, "kitchen radar")
     for url in (LAN_URL, OWNER_URL, PORT_FORWARD_URL):
         assert b"kitchen radar" not in live.get("/config", base_url=url).data
+        assert b"kitchen radar" not in live.get("/config/node", base_url=url).data
 
 
 def _write_connect_conf(temp_dir, shell_enabled):
@@ -718,14 +719,14 @@ def test_page_warns_when_the_setting_was_not_applied(live, temp_dir):
     """
     _write_connect_conf(temp_dir, shell_enabled=True)   # node still allows it
     live.remote_access.record_shell_allowed(False)      # but we recorded declined
-    body = live.get("/config", base_url=LAN_URL).data
+    body = live.get("/config/node", base_url=LAN_URL).data
     assert b"Not applied" in body
 
 
 def test_page_is_plain_when_record_and_node_agree(live, temp_dir):
     _write_connect_conf(temp_dir, shell_enabled=False)
     live.remote_access.record_shell_allowed(False)
-    body = live.get("/config", base_url=LAN_URL).data
+    body = live.get("/config/node", base_url=LAN_URL).data
     assert b"Not applied" not in body
     assert b"No session can be opened" in body
 
@@ -736,19 +737,19 @@ def test_page_says_so_when_the_node_cannot_be_read(live, temp_dir):
     path = os.path.join(temp_dir, "mender-connect.conf")
     if os.path.exists(path):
         os.remove(path)
-    body = live.get("/config", base_url=LAN_URL).data
+    body = live.get("/config/node", base_url=LAN_URL).data
     assert b"could not confirm" in body
 
 
 def test_no_estimate_is_promised_for_the_connection(live):
     """The old copy quoted 15 minutes, a figure that depends on node-infra's
     timer, which this node has no knowledge of and cannot promise."""
-    body = live.get("/config", base_url=LAN_URL).data
+    body = live.get("/config/node", base_url=LAN_URL).data
     assert b"15 minutes" not in body
 
 
 def test_both_agreements_appear_on_the_config_page(live):
-    body = live.get("/config", base_url=LAN_URL).data
+    body = live.get("/config/node", base_url=LAN_URL).data
     assert b'id="remoteToggle"' in body
     assert b'id="shellToggle"' in body
 

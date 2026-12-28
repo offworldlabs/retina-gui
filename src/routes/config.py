@@ -29,6 +29,9 @@ bp = Blueprint('config', __name__)
 # because the naming step posts to it. See docs/features/setup-wizard.md#name-your-node
 _WIZARD_ALLOWED_PATHS = ('/config/apply/status', '/node-name')
 
+# Which of the two pages config.html renders. See docs/features/config-editor.md#two-pages
+RADAR_PAGE, NODE_PAGE = 'radar', 'node'
+
 
 @bp.before_request
 def _check_wizard_not_active():
@@ -86,8 +89,19 @@ def _remote_access_context():
 
 @bp.route("/config")
 def config_page():
-    """Configuration page with all settings."""
+    """Radar Settings: mode, tower, capture, ADS-B and SSH access.
+
+    The technical half of Configuration, and the page Apply changes returns to.
+    See docs/features/config-editor.md#two-pages.
+    """
     return _render_config_page()
+
+
+@bp.route("/config/node")
+def node_settings_page():
+    """Node Settings: identity, owner, network, setup and support access.
+    See docs/features/config-editor.md#two-pages."""
+    return _render_config_page(page=NODE_PAGE)
 
 
 def _processing_fields(config, processing_flat=None):
@@ -104,9 +118,10 @@ def _processing_fields(config, processing_flat=None):
     return schema_to_form_fields(ProcessingFormConfig, processing_flat)
 
 
-def _render_config_page(config_errors=None, processing_flat=None):
-    """The page from the merged config. A rejected Processing save passes its
-    errors and submitted values, so only that section shows the submission."""
+def _render_config_page(config_errors=None, processing_flat=None, page=RADAR_PAGE):
+    """One of the two pages from the merged config. A rejected Processing save
+    passes its errors and submitted values, so only that section shows the
+    submission; both forms are on the radar page, the default."""
     from app import DEV_MODE, config_mgr, device_state, node_name, ssh_keys
 
     config = config_mgr.load_merged_config()
@@ -125,6 +140,7 @@ def _render_config_page(config_errors=None, processing_flat=None):
     tar1090_fields = schema_to_form_fields(Tar1090Config, tar1090_values)
 
     return render_template("config.html",
+                           config_page=page,
                            retina_installed=retina_installed,
                            processing_fields=_processing_fields(config, processing_flat),
                            capture_fields=capture_fields,
@@ -194,6 +210,85 @@ def set_node_name():
     if not ok:
         return jsonify({"ok": False, "error": error}), 400
     return jsonify({"ok": True, "name": node_name.get()})
+
+
+def _receiver_name_change(name):
+    """What a rename to `name` means for the radar config.
+
+    Returns (needs_apply, location_flat): whether the running config's rx.name
+    would change, and the location as the form sees it with the new name set.
+    Only a node with a radar config and a complete location has a receiver to
+    name. See docs/features/config-editor.md#applying-a-rename.
+    """
+    from app import DEV_MODE, config_mgr, get_node_id
+
+    if not (config_mgr.is_retina_node_installed() or DEV_MODE):
+        return False, {}
+    location_flat = config_mgr.flatten_location_for_form(
+        config_mgr.load_merged_config().get('location', {}) or {})
+    positions = ('rx_latitude', 'rx_longitude', 'tx_latitude', 'tx_longitude')
+    if any(location_flat.get(key) is None for key in positions):
+        return False, {}
+    new_name = receiver_name(name, get_node_id())
+    current = location_flat.get('rx_name')
+    if current is not None and str(current) == new_name:
+        return False, {}
+    location_flat['rx_name'] = new_name
+    return True, location_flat
+
+
+@bp.route("/node-name/apply", methods=["POST"])
+def apply_node_name():
+    """Rename this node everywhere: the label, and the radar config's rx.name.
+
+    The Node tab's Apply. Saves the name as /node-name does, then, when the
+    running config would name the receiver differently, writes it and starts
+    one apply, so the stack restarts once. Refuses before writing anything.
+    The wizard keeps /node-name: its tower step writes the name itself.
+    See docs/features/config-editor.md#applying-a-rename.
+    """
+    from app import DEV_MODE, apply_service, config_mgr, device_state, node_name
+    from config_manager import ConfigManager
+
+    name = (request.form.get("name", "") or "").strip()
+    ok, error = node_name.validate(name)
+    if not ok:
+        return jsonify({"ok": False, "error": error}), 400
+
+    needs_apply, location_flat = _receiver_name_change(name)
+    if needs_apply:
+        # The same two checks /config/apply makes, before any write.
+        # See docs/features/config-editor.md#guards
+        in_progress, reason = device_state.is_any_update_in_progress()
+        if in_progress and not DEV_MODE:
+            return jsonify({"ok": False,
+                            "error": f"{reason}. Apply the name once it finishes."}), 409
+        allowed, reason = apply_service.check()
+        if not allowed:
+            return jsonify({"ok": False, "error": reason}), 409
+
+    ok, error = node_name.set(name)
+    if not ok:
+        return jsonify({"ok": False, "error": error}), 400
+    if not needs_apply:
+        return jsonify({"ok": True, "name": node_name.get(), "applying": False})
+
+    merged_config = config_mgr.load_merged_config()
+    user_config = config_mgr.load_user_config()
+    overrides = config_mgr.compute_user_overrides(
+        ConfigManager.unflatten_location_from_form(location_flat),
+        merged_config, user_config, 'location')
+    if overrides:
+        user_config['location'] = overrides
+        config_mgr.save_user_config(user_config)
+    try:
+        status = apply_service.request()
+    except ConfigChangeRefused as refused:
+        # Checked a moment ago, so this is a race with a calibration starting.
+        # The name is in user.yml and goes out with the next apply.
+        return jsonify({"ok": True, "name": node_name.get(), "applying": False,
+                        "pending": refused.reason})
+    return jsonify({"ok": True, "name": node_name.get(), "applying": True, "status": status})
 
 
 # One YAML value (host,port,protocol): complete, or empty with adsblol_fallback
@@ -320,6 +415,7 @@ def save_config():
     if all_errors:
         from app import DEV_MODE, device_state, ssh_keys
         return render_template("config.html",
+                               config_page=RADAR_PAGE,
                                retina_installed=config_mgr.is_retina_node_installed() or DEV_MODE or request.args.get('demo') == '1',
                                processing_fields=_processing_fields(config_mgr.load_merged_config()),
                                capture_fields=schema_to_form_fields(CaptureFormConfig, capture_flat),

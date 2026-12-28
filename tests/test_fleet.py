@@ -198,7 +198,8 @@ def test_the_child_row_is_present_on_a_node_page(app_client, fleet):
     fleet(node(SELF, is_self=True))
     body = app_client.get("/").data.decode()
     assert 'class="subnav"' in body
-    assert ">Home</a>" in body and ">Config</a>" in body
+    assert ">Views</a>" in body
+    assert ">Node</a>" in body and ">Radar</a>" in body
 
 
 def test_the_child_row_is_absent_on_summary(app_client, fleet):
@@ -254,7 +255,7 @@ def test_every_host_serves_the_same_home_page(app_client, fleet, host):
     fleet(node(SELF, is_self=True), node(OTHER, "192.168.1.58"))
     response = app_client.get("/", headers={"Host": host})
     assert response.status_code == 200
-    assert "<h1>Home</h1>" in response.data.decode()
+    assert "<h1>Views</h1>" in response.data.decode()
 
 
 def test_one_node_no_longer_redirects(app_client, fleet):
