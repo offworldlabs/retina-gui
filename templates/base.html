@@ -30,6 +30,8 @@
         {# Configuration is two pages. See docs/features/config-editor.md#two-pages #}
         <a class="nav-tab{% if active_page == 'config-node' %} active{% endif %}" href="/config/node" data-tutorial="subnav-node">Node</a>
         <a class="nav-tab{% if active_page == 'config' %} active{% endif %}" href="/config" data-tutorial="subnav-config">Radar</a>
+        {# Developer tooling, drawn only in developer mode. The route is a 404 without it too. #}
+        {% if developer_mode %}<a class="nav-tab{% if active_page == 'developer' %} active{% endif %}" href="/developer">Developer</a>{% endif %}
     </div>
     {% endblock %}
 
