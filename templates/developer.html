@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% set active_page = 'developer' %}
+{% block title %}Developer - OWL-OS{% endblock %}
+
+{% block style %}
+.dev-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md, 10px); padding: 18px 20px; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
+.dev-start { font-size: 1.05rem; padding: 12px 26px; align-self: flex-start; }
+.dev-line { font-size: 14px; color: var(--ink); line-height: 1.5; }
+.dev-note { font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+.dev-path { font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; background: var(--surface-2); padding: 1px 6px; border-radius: 4px; word-break: break-all; }
+.dev-refuse { border-left: 3px solid var(--danger); padding: 6px 12px; font-size: 14px; }
+.dev-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dev-table td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); vertical-align: middle; }
+.dev-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.dev-row input { width: 5.5rem; }
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid" style="padding: 1rem 1.25rem;">
+    <section>
+        <div class="section-head"><h2>Raw signal recorder</h2></div>
+        <div class="dev-card">
+            <div class="dev-line" id="recStatus">Checking the recorder…</div>
+            <div class="dev-refuse" id="recRefusals" hidden></div>
+            <button type="button" class="ds-btn primary dev-start" id="recStart" disabled>Start recording</button>
+            <div class="dev-line" id="recCan" style="font-weight:600;"></div>
+            <div class="dev-note" id="recSpace"></div>
+            <div class="dev-row">
+                <button type="button" class="ds-btn ghost" id="recCancel" disabled>Stop / cancel</button>
+            </div>
+            <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--ds-border, #e2e8ee);">
+                <div class="dev-note"><b>Or start later:</b></div>
+                <div class="dev-row" style="margin-top:10px;">
+                    <span class="dev-line">Start in</span><input type="number" class="form-control form-control-sm" id="recDelay" value="3" min="0" step="0.5">
+                    <span class="dev-line">minutes, record for</span><input type="number" class="form-control form-control-sm" id="recMinutes" value="8" min="0.5" step="0.5">
+                    <span class="dev-line">minutes</span>
+                    <button type="button" class="ds-btn ghost" id="recArm" disabled>Arm one recording</button>
+                </div>
+            </div>
+            <div class="dev-note">It records once and stops by itself. Nothing is overwritten. It always leaves free space on the data partition, and it will not start, and it stops, if an update begins.</div>
+            <div>
+                <div class="dev-line" style="font-weight:600;margin-bottom:4px;">Recordings on this node</div>
+                <table class="dev-table" id="recList"></table>
+            </div>
+        </div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    const $ = id => document.getElementById(id);
+    const GB = 1024 ** 3;
+    let timer = null;
+
+    function text(el, s) { el.textContent = s; }
+    function gb(n) { return (n / GB).toFixed(2) + ' GB'; }
+
+    function render(s) {
+        const refusals = (s.refusals || []);
+        $('recRefusals').hidden = refusals.length === 0;
+        text($('recRefusals'), refusals.length ? 'Not started: ' + refusals.join(' ') : '');
+        if (!s.available) {
+            text($('recStatus'), s.error || 'The recorder could not be reached.');
+            ['recStart', 'recCancel', 'recArm'].forEach(id => { $(id).disabled = true; });
+            text($('recCan'), ''); text($('recSpace'), ''); $('recList').replaceChildren();
+            return;
+        }
+        const busy = s.phase === 'armed' || s.phase === 'recording';
+        const now = Date.now() / 1000;
+        let line = 'Status: ' + s.phase + '. ';
+        if (s.phase === 'armed') line += 'Starts in ' + Math.max(0, (s.starts_at - now) / 60).toFixed(1) + ' min, then records ' + s.minutes + ' min.';
+        else if (s.phase === 'recording') line += Math.max(0, (s.ends_at - now) / 60).toFixed(1) + ' min left. Saved ' + s.frames_saved + ' CPIs, ' + gb(s.bytes_saved) + ', ' + s.frames_lost + ' lost.';
+        else line += s.message || '';
+        const status = $('recStatus'); status.replaceChildren(document.createTextNode(line));
+        if (s.saved_in && (s.phase === 'recording' || s.phase === 'done')) {
+            status.append(document.createElement('br'), document.createTextNode(s.phase === 'recording' ? 'Saving to: ' : 'Saved in: '));
+            const p = document.createElement('span'); p.className = 'dev-path'; p.textContent = s.saved_in; status.append(p);
+            status.append(document.createTextNode(' one file per CPI, named <time in ms>.iq, plus recording.json and config.yml'));
+        }
+        const limit = s.max_minutes_now;
+        if (limit === undefined) text($('recCan'), 'This recorder is the first dev build (drone1), which has no one-press start. Use "Or start later" below, or install drone2.');
+        else if (limit <= 0) text($('recCan'), 'Cannot record right now: not enough free space, or the signal cache is not there. Delete a recording below.');
+        else text($('recCan'), 'Will record for ' + limit + ' minutes, then stop.');
+        $('recStart').disabled = busy || !(limit > 0);
+        $('recArm').disabled = busy;
+        $('recCancel').disabled = !busy;
+        const rows = (s.recordings || []).map(r => {
+            const tr = document.createElement('tr');
+            const where = (s.saved_in ? s.saved_in.replace(/[^/]+$/, '') : '/data/iq-recordings/') + r.name;
+            [where, gb(r.bytes), (r.frames || 0) + ' CPIs', (r.complete ? 'complete: ' : 'incomplete: ') + (r.stop_reason || 'no end recorded')].forEach((v, i) => {
+                const td = document.createElement('td'); td.textContent = v; if (i === 0) td.className = 'dev-path'; tr.append(td);
+            });
+            const dl = document.createElement('td'); const a = document.createElement('a');
+            a.className = 'ds-btn ghost'; a.textContent = 'Download'; a.href = '/developer/recorder/download?name=' + encodeURIComponent(r.name);
+            const running = s.phase === 'recording' && s.saved_in && s.saved_in.endsWith('/' + r.name);
+            if (!running) dl.append(a);
+            tr.append(dl);
+            const td = document.createElement('td'); const b = document.createElement('button');
+            b.type = 'button'; b.className = 'ds-btn ghost'; b.textContent = 'Delete';
+            b.addEventListener('click', () => { if (confirm('Delete ' + r.name + '? This cannot be undone.')) post('delete', { name: r.name }); });
+            td.append(b); tr.append(td); return tr;
+        });
+        $('recList').replaceChildren(...rows);
+        if (!rows.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.textContent = 'None.'; tr.append(td); $('recList').append(tr); }
+        schedule(busy ? 2000 : 10000);
+    }
+
+    function schedule(ms) { clearTimeout(timer); timer = setTimeout(refresh, ms); }
+    function failed() { render({ available: false, error: 'This node did not answer. Retrying.' }); schedule(5000); }
+    function refresh() { fetch('/developer/recorder/status').then(r => r.json()).then(render).catch(failed); }
+    function post(action, body) {
+        fetch('/developer/recorder/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf }, body: JSON.stringify(body || {}) })
+            .then(r => r.json()).then(render).catch(failed);
+    }
+
+    $('recStart').addEventListener('click', () => post('start', { minutes: 'max', delay: 0 }));
+    $('recArm').addEventListener('click', () => post('start', { minutes: $('recMinutes').value, delay: $('recDelay').value }));
+    $('recCancel').addEventListener('click', () => post('cancel'));
+    refresh();
+})();
+</script>
+{% endblock %}

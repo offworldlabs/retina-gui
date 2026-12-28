@@ -434,6 +434,8 @@ the tooling dormant, so there is no separate developer build or OS image to keep
 | `/config` | Rendered byte for byte as before the tooling existed | Adds the Testing group and its [Processing section](#processing-section), and a "Developer mode" pill beside the page title |
 | `/config/processing/save` | 404, so the server refuses it as well as the page hiding it | Saves the section |
 | `/tracker` | No Drone display | Adds the [Drone view](tracker.md#drone-view), which draws at the limits the Processing section sets |
+| Developer tab | Not drawn in the sub-navigation | A third tab beside Home and Config |
+| `/developer`, `/developer/recorder/*` | 404 | The [Developer tab](#developer-tab) |
 
 - **Who sets it.** Only someone with access to the node: `sudo touch /data/retina-gui/developer-mode`
   over ssh, or the equivalent through Mender. Nothing in the GUI writes it, so an owner cannot turn
@@ -447,6 +449,33 @@ the tooling dormant, so there is no separate developer build or OS image to keep
   is what keeps the flag-off page byte for byte the same, so keep it when editing them.
 - **Tests.** `tests/test_developer_mode.py` covers both states and switching without a restart.
   `tests/test_config_layout.py` checks the page layout in both modes.
+
+## Developer tab
+
+`routes/developer.py`, `templates/developer.html`. A page for tooling that is not part of the customer
+product. Today it holds one thing, the raw signal recorder.
+
+retina-gui records nothing itself. The `iq-recorder` service in the retina-node drone dev build does,
+and serves its own page on port 8091, LAN only. The tab is a thin same-origin front for it:
+
+| Route | Sends to the recorder |
+| --- | --- |
+| `GET /developer/recorder/status` | `GET /status` |
+| `POST /developer/recorder/start` (`minutes`: a number or `"max"`, `delay`) | `POST /start` |
+| `POST /developer/recorder/cancel` | `POST /cancel` |
+| `POST /developer/recorder/delete` (`name`) | `POST /delete` |
+
+Why a front rather than a link to port 8091: the button then works on every pathway the Tracker does,
+including the owner pathway where that port is not reachable, and the posts sit behind retina-gui's
+CSRF protection. Every action answers with the recorder's status afterwards, so a refusal (not enough
+free space, an update in progress) is read from `refusals` rather than from an HTTP code. A recorder
+that is not installed or not running is reported in the page, not raised.
+
+**Start recording** sends `minutes: "max"`: the recorder works out the longest recording the free
+space allows and reports it as `max_minutes_now`, which the page shows before the button is pressed.
+All the safety rules (free-space floors, record once, stop for an update) are the recorder's own and
+are not repeated here. A recording name is checked against `rec-<UTC time>` here as well as there,
+because it becomes part of a path.
 
 ## Processing section
 

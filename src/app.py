@@ -244,6 +244,8 @@ def inject_globals():
         'is_remote': is_remote,
         'node_id': get_node_id(),
         'pathway': getattr(g, 'pathway', 'lan'),
+        # Draws the Developer tab. Read per request, like the flag itself.
+        'developer_mode': device_state.is_developer_mode(),
         'owl_os_version': owl_os_version,
         'retina_node_version': retina_node_version,
         # The banner is in base.html, so the node list comes from here.
@@ -256,6 +258,7 @@ def inject_globals():
 # Register blueprints
 from routes.calibrate import bp as calibrate_bp
 from routes.config import bp as config_bp
+from routes.developer import bp as developer_bp
 from routes.fleet import bp as fleet_bp
 from routes.home import bp as home_bp
 from routes.mender_routes import bp as mender_bp
@@ -271,6 +274,7 @@ from routes.tutorial import bp as tutorial_bp
 
 app.register_blueprint(home_bp)
 app.register_blueprint(config_bp)
+app.register_blueprint(developer_bp)
 app.register_blueprint(mender_bp)
 app.register_blueprint(setup_bp)
 app.register_blueprint(towers_bp)
