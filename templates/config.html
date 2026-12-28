@@ -211,7 +211,7 @@
                 <span class="desc">Switch the node between passive radar, spectrum analysis, and SDRconnect.</span>
             </div>
             <div class="cfg-body">
-                <div class="toggle-row" style="padding:0;border:0;">
+                <div class="toggle-row mode-row" style="padding:0;border:0;">
                     <div class="ds-segmented" id="modeSegmented" role="group" aria-label="Mode">
                         <button type="button" class="ds-segmented-btn" data-mode="radar">Radar</button>
                         <button type="button" class="ds-segmented-btn" data-mode="spectrum">Spectrum</button>
@@ -373,7 +373,7 @@
                     <div style="grid-column:1/-1;" class="cfg-row" style="padding:0;border:0;">
                         <div class="label-col"><label for="capture_fc">{{ cap.fc.title }}</label><span class="help">{{ cap.fc.description }}</span></div>
                         <div>
-                            <div class="cfg-input-row"><input type="number" name="capture.fc" id="capture_fc" class="ds-input mono{% if fc_err %} is-invalid{% endif %}" value="{{ cap.fc.value if cap.fc.value is not none else '' }}"><span class="unit">Hz</span></div>
+                            <div class="cfg-input-row"><input type="number" name="capture.fc" id="capture_fc" class="ds-input mono{% if fc_err %} is-invalid{% endif %}" value="{{ cap.fc.value if cap.fc.value is not none else '' }}"{% if cap.fc.min is defined and cap.fc.min is not none %} min="{{ cap.fc.min }}"{% endif %}{% if cap.fc.max is defined and cap.fc.max is not none %} max="{{ cap.fc.max }}"{% endif %}><span class="unit">Hz</span></div>
                             {% if fc_err %}<div style="color:var(--danger);font-size:12px;margin-top:4px;">{{ fc_err }}</div>{% endif %}
                         </div>
                     </div>
@@ -1271,6 +1271,9 @@ var NODE_ID = {{ node_id | tojson }};
         buttons.forEach(function(btn) {
             btn.classList.toggle('active', btn.dataset.mode === mode);
         });
+        // Tell the unsaved-changes counter, which cannot see this control.
+        segmented.dataset.staged = selectedMode !== loadedMode ? '1' : '';
+        document.dispatchEvent(new Event('owl:mode-staged'));
     }
 
     fetch('/api/mode')
@@ -1904,6 +1907,10 @@ if (window.location.search.includes('saved=1')) {
             const cur = el.type === 'checkbox' ? el.checked : el.value;
             if (initial[key] !== undefined && cur !== initial[key]) n++;
         });
+        // Mode is not a form field: its script marks the control when the
+        // staged mode differs from the running one. See docs/features/config-editor.md#apply
+        const mode = document.getElementById('modeSegmented');
+        if (mode && mode.dataset.staged === '1') n++;
         return n;
     }
 
@@ -1920,6 +1927,7 @@ if (window.location.search.includes('saved=1')) {
 
     form.addEventListener('input', update);
     form.addEventListener('change', update);
+    document.addEventListener('owl:mode-staged', update);
 
     // Adopt values written to config by something else (today, Auto-Calibrate
     // saving a run). Change the fields AND move the baseline, or a later Save
