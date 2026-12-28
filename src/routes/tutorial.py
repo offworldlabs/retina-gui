@@ -48,7 +48,7 @@ def start():
     """
     from app import device_state
 
-    # Home and Config both bounce to the wizard while it is in progress, so a
+    # Home and both settings pages bounce to the wizard while it is in progress, so a
     # tour started then would lose its place on the first page change.
     if device_state.is_setup_wizard_in_progress():
         return redirect("/set-up")

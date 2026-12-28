@@ -1,6 +1,7 @@
 """Tests for the operator-assigned node name."""
 
 import os
+import re
 import stat
 
 import pytest
@@ -169,3 +170,134 @@ def test_renaming_is_not_offered_on_the_home_page(app_client):
     settings that save on their own rather than with the config form."""
     body = app_client.get("/", headers={"Host": "ret7a000001.local"}).data.decode()
     assert "nodeNameInput" not in body
+
+
+# ── Applying a rename ──────────────────────────────────────────
+# The Node tab's Apply: the name, and the radar config's rx.name with it.
+# See docs/features/config-editor.md#applying-a-rename.
+
+
+def _yaml(path):
+    import yaml
+    with open(path) as f:
+        return yaml.safe_load(f) or {}
+
+
+@pytest.fixture
+def apply_service(app_client):
+    """The apply service, stood in for, with its guard saying yes."""
+    from unittest.mock import patch
+
+    import app as app_module
+    with patch.object(app_module, "apply_service") as svc:
+        svc.check.return_value = (True, None)
+        svc.request.return_value = {"state": "running"}
+        yield svc
+
+
+def test_applying_a_rename_writes_the_receiver_name_and_starts_one_apply(
+        app_client, user_config_file, apply_service):
+    import app as app_module
+    before = _yaml(user_config_file)
+
+    response = app_client.post("/node-name/apply", data={"name": "  Sample Rooftop "})
+
+    assert response.status_code == 200
+    assert response.get_json() == {"ok": True, "name": "Sample Rooftop", "applying": True,
+                                   "status": {"state": "running"}}
+    apply_service.request.assert_called_once_with()
+    after = _yaml(user_config_file)
+    assert after["location"]["rx"]["name"] == "Sample Rooftop"
+    assert app_module.node_name.get() == "Sample Rooftop"
+    # Nothing else in user.yml was touched.
+    assert {k: v for k, v in after.items() if k != "location"} == \
+           {k: v for k, v in before.items() if k != "location"}
+
+
+def test_clearing_the_name_gives_the_receiver_the_node_id(app_client, user_config_file, apply_service):
+    """The same fallback every other writer uses."""
+    app_client.post("/node-name/apply", data={"name": "Sample Rooftop"})
+    assert app_client.post("/node-name/apply", data={"name": ""}).get_json()["applying"]
+    assert _yaml(user_config_file)["location"]["rx"]["name"] == "ret7a000001"
+
+
+def test_a_name_the_radar_already_has_restarts_nothing(app_client, user_config_file, apply_service):
+    import app as app_module
+    running = app_module.config_mgr.load_merged_config()["location"]["rx"]["name"]
+    before = _yaml(user_config_file)
+
+    body = app_client.post("/node-name/apply", data={"name": running}).get_json()
+
+    assert body == {"ok": True, "name": running, "applying": False}
+    apply_service.request.assert_not_called()
+    assert _yaml(user_config_file) == before
+
+
+def test_a_refused_apply_changes_nothing(app_client, user_config_file, apply_service):
+    """Refused before the write: neither the name nor user.yml moves."""
+    import app as app_module
+    apply_service.check.return_value = (False, "Auto-calibration is running.")
+    before = _yaml(user_config_file)
+
+    response = app_client.post("/node-name/apply", data={"name": "Sample Rooftop"})
+
+    assert response.status_code == 409
+    assert response.get_json() == {"ok": False, "error": "Auto-calibration is running."}
+    assert app_module.node_name.get() == ""
+    assert _yaml(user_config_file) == before
+    apply_service.request.assert_not_called()
+
+
+def test_an_update_in_progress_refuses_the_rename(app_client, user_config_file, apply_service, monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(app_module.device_state, "is_any_update_in_progress",
+                        lambda: (True, "An update is installing"))
+
+    response = app_client.post("/node-name/apply", data={"name": "Sample Rooftop"})
+
+    assert response.status_code == 409
+    assert "An update is installing" in response.get_json()["error"]
+    assert app_module.node_name.get() == ""
+    apply_service.request.assert_not_called()
+
+
+def test_a_name_that_is_too_long_is_refused_before_anything_is_checked(app_client, apply_service):
+    response = app_client.post("/node-name/apply", data={"name": "x" * 200})
+    assert response.status_code == 400
+    assert response.get_json()["ok"] is False
+    apply_service.request.assert_not_called()
+
+
+def test_a_node_with_no_location_only_saves_the_name(app_client, user_config_file, apply_service):
+    """No receiver to name yet: the tower step writes it when the node is sited."""
+    import yaml
+
+    import app as app_module
+    merged = app_module.config_mgr.load_merged_config()
+    merged.pop("location", None)
+    with open(os.environ["MERGED_CONFIG_PATH"], "w") as f:
+        yaml.safe_dump(merged, f)
+    before = _yaml(user_config_file)
+
+    body = app_client.post("/node-name/apply", data={"name": "Sample Rooftop"}).get_json()
+
+    assert body == {"ok": True, "name": "Sample Rooftop", "applying": False}
+    assert _yaml(user_config_file) == before
+    apply_service.request.assert_not_called()
+
+
+def test_the_wizard_keeps_its_own_route_and_is_not_offered_this_one(app_client, apply_service, monkeypatch):
+    """Mid-wizard, /node-name stays open and the applying route bounces."""
+    import app as app_module
+    monkeypatch.setattr(app_module.device_state, "is_setup_wizard_in_progress", lambda: True)
+
+    assert app_client.post("/node-name/apply", data={"name": "Sample Rooftop"}).status_code == 302
+    assert app_client.post("/node-name", data={"name": "Sample Rooftop"}).status_code == 200
+    apply_service.request.assert_not_called()
+
+
+def test_the_node_tab_s_button_applies(app_client):
+    body = app_client.get("/config/node").data.decode()
+    identifiers = body.split('<section id="identifiers"')[1].split("</section>")[0]
+    assert re.search(r'id="nodeNameSave"[^>]*>Apply</button>', identifiers)
+    assert "fetch('/node-name/apply'" in body

@@ -3,7 +3,9 @@
 Pure data and URL building, no Flask. See docs/features/tutorial.md.
 """
 
-SUMMARY, HOME, CONFIG = "/summary", "/", "/config"
+# Configuration is two pages: Node Settings, then Radar Settings.
+# See docs/features/config-editor.md#two-pages
+SUMMARY, HOME, NODE_SETTINGS, CONFIG = "/summary", "/", "/config/node", "/config"
 
 # Where the Controller step sends an owner who wants every view explained.
 NODE_DATA_WIKI_URL = "https://github.com/offworldlabs/owl-os/wiki/3-Understanding-Node-Data"
@@ -98,14 +100,14 @@ STEPS = (
           ["summary-sim"]),
     _step(SUMMARY, "Open your node",
           "Click this node's card or its tab in the bar at the top to continue to "
-          "its Home page.",
+          "its Views page.",
           ["summary-this-node", "fleet-this-tab"], click=True),
 
     # ── Home ──
     # Says "highlighted", never "first": tabs keep one fixed order on every
     # node. See docs/features/fleet-and-naming.md#fleet-order.
-    _step(HOME, "Your node's Home page",
-          "This is your node's Home page, headed with the name of its site, "
+    _step(HOME, "Your node's Views page",
+          "This is your node's Views page, headed with the name of its site, "
           "and the highlighted tab at the top always shows which node you are "
           "looking at.",
           ["home-head", "fleet-this-tab"]),
@@ -155,20 +157,31 @@ STEPS = (
           "displays, and the wiki explains what each one shows.",
           ["svc-controller"],
           link={"label": "Understanding Node Data", "url": NODE_DATA_WIKI_URL}),
-    _step(HOME, "Open Configuration",
-          "Click Config in the bar under the node tabs to continue to the "
-          "Configuration page.",
+    _step(HOME, "Open Node Settings",
+          "Click Node in the bar under the node tabs to continue to the first "
+          "of the two settings pages.",
+          ["subnav-node"], click=True),
+
+    # ── Node Settings ──
+    _step(NODE_SETTINGS, "Welcome to your settings",
+          "Settings are split across two tabs: Node manages the node itself "
+          "and Radar tunes the radar, each with its sections listed in the "
+          "menu on the left. The tour skips the sections you "
+          "already completed during setup, but they can all be found here.",
+          ["subnav-node", "subnav-config", _target("cfg-head", arrow=False), "cfg-side"]),
+    _step(NODE_SETTINGS, "Wi-Fi network",
+          "Shows the Ethernet and Wi-Fi connection and is where you choose the "
+          "Wi-Fi network this node joins.",
+          ["cfg-network-nav", _target("cfg-network", arrow=False)]),
+    _step(NODE_SETTINGS, "Open Radar Settings",
+          "Click Radar in the bar under the node tabs to continue to "
+          "the page where you tune the radar.",
           ["subnav-config"], click=True),
 
-    # ── Configuration ──
-    # After the welcome and Apply steps these follow the page from top to bottom.
-    _step(CONFIG, "Welcome to Configuration",
-          "Here you tune the radar and manage the node, with every section listed "
-          "in the menu on the left. The tour skips the sections you already "
-          "completed during setup, but they can all be found here.",
-          ["subnav-config", _target("cfg-head", arrow=False), "cfg-side"]),
-    # Says "a setting on this page" though only the Radar and ADS-B groups
-    # need Apply. See docs/features/tutorial.md#steps.
+    # ── Radar Settings ──
+    # After the Apply step these follow the page from top to bottom.
+    # Mode is staged with the form, so everything on this page but SSH Access
+    # waits for Apply. See docs/features/tutorial.md#steps.
     _step(CONFIG, "Apply your changes",
           "When you change a setting on this page, press Apply changes before "
           "you leave, and allow 30 seconds to a minute for the change to take "
@@ -178,10 +191,6 @@ STEPS = (
           "Switch the node between Radar, a live Spectrum analyser and SDRconnect "
           "for a desktop SDR app; the radar pauses in the other two.",
           ["cfg-mode-nav", _target("cfg-mode", arrow=False)]),
-    _step(CONFIG, "Wi-Fi network",
-          "Shows the Ethernet and Wi-Fi connection and is where you choose the "
-          "Wi-Fi network this node joins.",
-          ["cfg-network-nav", _target("cfg-network", arrow=False)]),
     _step(CONFIG, "Cached Towers",
           "Lists the broadcast towers found near you during setup, where picking "
           "one fills in the Tower section below and you can add or remove towers "

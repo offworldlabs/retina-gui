@@ -127,10 +127,10 @@ class TestWhatTheSectionShows:
         import app as app_module
         monkeypatch.setattr(app_module.telemetry_status, 'read',
                             lambda: {'stale': False, 'claim': claim})
-        return app_client.get('/config').data.decode()
+        return app_client.get('/config/node').data.decode()
 
     def test_the_section_is_on_the_config_page(self, app_client):
-        page = app_client.get('/config').data.decode()
+        page = app_client.get('/config/node').data.decode()
 
         assert 'id="claim"' in page
         assert 'Node Claim' in page
@@ -138,13 +138,13 @@ class TestWhatTheSectionShows:
     def test_the_stored_address_is_prefilled(self, app_client):
         post(app_client, {"email": ADDRESS})
 
-        assert ADDRESS in app_client.get('/config').data.decode()
+        assert ADDRESS in app_client.get('/config/node').data.decode()
 
     def test_it_admits_when_telemetry_has_not_reported(self, app_client):
         """No status document at all, which is what a node whose telemetry is
         not running looks like. Showing "not claimed" there would be a claim
         this page is in no position to make."""
-        assert 'so we cannot say' in app_client.get('/config').data.decode()
+        assert 'so we cannot say' in app_client.get('/config/node').data.decode()
 
     def test_an_owned_node_names_its_owner(self, app_client, monkeypatch):
         page = self._with_claim(
@@ -213,7 +213,7 @@ class TestTheWizardStep:
         assert page.index('data-step="name"') < page.index('data-step="account"') \
             < page.index('data-step="complete"')
         assert 'wizClaimSkipBtn' in page, "skipping must be offered, not just possible"
-        assert 'Node Claim on the Configuration page' in page
+        assert 'Node Claim on the Node tab' in page
 
     def test_the_wizard_says_where_a_claimed_node_appears(self, app_client):
         """The owner should know which account and site the link binds the node to."""
@@ -314,7 +314,7 @@ class TestTheOneEmail:
         assert 'id="completeClaimNote"' in page[page.index('data-step="complete"'):]
 
     def test_the_config_page_says_the_claim_address_is_the_contact_address(self, app_client):
-        page = app_client.get('/config').data.decode()
+        page = app_client.get('/config/node').data.decode()
         claim = page[page.index('<section id="claim"'):page.index('<section id="contact"')]
 
         assert 'how we reach you' in claim

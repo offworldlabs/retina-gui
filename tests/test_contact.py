@@ -195,7 +195,7 @@ class TestNoEmailOfItsOwn:
         assert app_module.device_state.get_telemetry_claim() == {}
 
     def test_neither_page_has_a_contact_email_box(self, app_client):
-        for url in ('/set-up', '/config'):
+        for url in ('/set-up', '/config/node', '/config'):
             assert 'id="contactEmail"' not in app_client.get(url).data.decode(), url
 
     def test_an_older_contact_email_is_not_shown(self, app_client):
@@ -204,7 +204,7 @@ class TestNoEmailOfItsOwn:
         app_module.device_state.save_telemetry_contact(
             {**FULL, "email": "engineer@example.com"})
 
-        for url in ('/set-up', '/config'):
+        for url in ('/set-up', '/config/node', '/config'):
             assert 'engineer@example.com' not in app_client.get(url).data.decode(), url
 
 
@@ -252,7 +252,7 @@ class TestBothSurfacesRender:
         assert 'value="+441234567890"' in page
 
     def test_the_config_page_gives_it_a_section_of_its_own(self, app_client):
-        page = app_client.get('/config').data.decode()
+        page = app_client.get('/config/node').data.decode()
 
         assert 'id="contact" class="cfg-section"' in page
         assert '<h2>How We Reach You</h2>' in page
@@ -263,7 +263,7 @@ class TestBothSurfacesRender:
     def test_the_config_page_prefills_what_is_stored(self, app_client):
         post(app_client, FULL)
 
-        page = app_client.get('/config').data.decode()
+        page = app_client.get('/config/node').data.decode()
 
         assert 'value="Lovelace"' in page
         assert 'value="GB"' in page
@@ -271,4 +271,5 @@ class TestBothSurfacesRender:
     def test_both_pages_render_with_nothing_stored(self, app_client):
         """The ordinary case, and the one where `contact` is an empty dict."""
         assert app_client.get('/set-up').status_code == 200
+        assert app_client.get('/config/node').status_code == 200
         assert app_client.get('/config').status_code == 200
