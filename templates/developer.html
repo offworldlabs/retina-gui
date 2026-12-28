@@ -2,7 +2,15 @@
 {% set active_page = 'developer' %}
 {% block title %}Developer - OWL-OS{% endblock %}
 
+{% from "_config_field.html" import render_field with context %}
 {% block style %}
+.dev-profiles { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dev-profiles th, .dev-profiles td { padding: 7px 12px 7px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+.dev-profiles thead th { border-top: 0; font-weight: 600; }
+.dev-profiles td.mono { font-family: var(--font-mono, ui-monospace, monospace); }
+.dev-profiles .sub { color: var(--ink-3); font-size: 12px; font-weight: 400; display: block; max-width: 22rem; line-height: 1.4; margin-top: 2px; }
+.dev-profile-pick { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.dev-profile-pick .ds-btn.is-current { outline: 2px solid var(--accent, #2f6fed); outline-offset: 1px; }
 .dev-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md, 10px); padding: 18px 20px; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
 .dev-start { font-size: 1.05rem; padding: 12px 26px; align-self: flex-start; }
 .dev-line { font-size: 14px; color: var(--ink); line-height: 1.5; }
@@ -16,7 +24,153 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid" style="padding: 1rem 1.25rem;">
+        {% set proc = {} %}
+        {% for f in processing_fields %}{% set _ = proc.update({f.name: f}) %}{% endfor %}
+<div class="container-fluid" style="padding: 1rem 1.25rem; max-width: 1100px;">
+    {% if config_errors %}
+    <div style="background:oklch(0.96 0.04 25);border:1px solid var(--danger);border-radius:var(--r-md);padding:12px 16px;margin-bottom:18px;font-size:13px;color:var(--danger);">
+        {{ config_errors['_form'] if config_errors.get('_form') else 'Not saved. Please fix the highlighted fields below.' }}
+    </div>
+    {% endif %}
+
+    {# ════ Drone Testing ════ See docs/features/config-editor.md#developer-mode #}
+    <h2 class="cfg-group">Drone Testing</h2>
+
+    {# ── Detection profile ──
+       Fills the Processing fields below; saving is the Processing section's.
+       See docs/features/config-editor.md#detection-profiles #}
+    <section id="profile" class="cfg-section">
+        <div class="cfg-section-head">
+            <h2>Detection profile</h2>
+            <span class="desc">Sets the Processing settings below for the kind of target you are looking for. Nothing changes on the radar until you press Save and apply.</span>
+        </div>
+        <div class="cfg-body">
+            <div class="dev-profile-pick">
+                {% for p in profiles %}
+                <button type="button" class="ds-btn ghost" data-profile="{{ p.id }}">{{ p.name }}</button>
+                {% endfor %}
+                <span class="help" id="profileState" style="margin:0;"></span>
+            </div>
+            <table class="dev-profiles">
+                <thead><tr>
+                    <th>Setting</th>
+                    {% for p in profiles %}<th>{{ p.name }}<span class="sub">{{ p.summary }}</span></th>{% endfor %}
+                </tr></thead>
+                <tbody>
+                {% for key, label, unit in [
+                    ('detection_minDoppler', 'Minimum Doppler', 'Hz'),
+                    ('detection_maxReportedDoppler', 'Maximum Reported Doppler', 'Hz'),
+                    ('detection_minDelay', 'Minimum Delay', 'bins'),
+                    ('ambiguity_delayMax', 'Maximum Delay', 'bins'),
+                    ('detection_pfa', 'False Alarm Probability', ''),
+                    ('detection_nCentroid', 'Merge Distance', 'bins'),
+                    ('ambiguity_dopplerWindow', 'Doppler Window', '')] %}
+                <tr>
+                    <td>{{ label }}</td>
+                    {% for p in profiles %}{% set v = p['values'][key] %}
+                    <td class="mono">{{ 'no limit' if v is none else v }}{% if unit and v is not none %} {{ unit }}{% endif %}</td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+                <tr>
+                    <td>Integration Time</td>
+                    {% for p in profiles %}<td class="mono">0.5 s (fixed)</td>{% endfor %}
+                </tr>
+                </tbody>
+            </table>
+            <div class="help" style="margin-top:10px;">Starting values, not yet tuned against a flight. Training Cells, Guard Cells and the Clutter Filter are the same in all three and are left as they are. Integration Time joins this table once the CPI testing settles it.</div>
+        </div>
+    </section>
+
+    <section id="processing" class="cfg-section">
+        <div class="cfg-section-head">
+            <h2>Processing</h2>
+            <span class="desc">How the radar decides what to report. For testing detection: every setting here changes what the radar reports. Saving restarts the radar.</span>
+        </div>
+        {# Not posted: the readouts need the centre frequency and sample rate. #}
+        <input type="hidden" name="capture.fc" value="{{ capture_fc if capture_fc is not none else '' }}" form="noForm">
+        <input type="hidden" name="capture.fs" value="{{ capture_fs if capture_fs is not none else '' }}" form="noForm">
+            <div class="cfg-body" {% if not retina_installed %}style="opacity:.5;pointer-events:none;"{% endif %}>
+                <form action="/developer/processing/save" method="post" id="processingForm" novalidate>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="ds-label-micro" style="margin-bottom:14px;">What is reported</div>
+                    {% for name in ['detection_minDoppler', 'detection_maxReportedDoppler', 'detection_minDelay', 'ambiguity_delayMax'] %}
+                        {{ render_field(proc[name], 'process', readout=true) }}
+                    {% endfor %}
+                    <div class="divider"></div>
+                    <div class="ds-label-micro" style="margin-bottom:14px;">Detector</div>
+                    {% for name in ['detection_pfa', 'detection_nTrain', 'detection_nGuard', 'detection_nCentroid'] %}
+                        {{ render_field(proc[name], 'process', readout=true) }}
+                    {% endfor %}
+                    <div class="divider"></div>
+                    <div class="ds-label-micro" style="margin-bottom:14px;">Filtering</div>
+                    {{ render_field(proc['ambiguity_dopplerWindow'], 'process') }}
+                    {{ render_field(proc['clutter_enable'], 'process') }}
+                    <div class="divider"></div>
+                    <div class="ds-label-micro" style="margin-bottom:14px;">Fixed</div>
+                    {% for name in ['ambiguity_dopplerMin', 'ambiguity_dopplerMax', 'data_cpi', 'clutter_delayMax'] %}
+                        {{ render_field(proc[name], 'process') }}
+                    {% endfor %}
+                    <div class="divider"></div>
+                    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                        <button type="submit" class="ds-btn primary" id="processingSaveBtn" disabled>Save and apply</button>
+                        <span class="help" id="processingSaveHelp" style="margin:0;">No changes. Saving restarts the radar, which takes about a minute.</span>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+    <section id="approach" class="cfg-section">
+        <div class="cfg-section-head">
+            <h2>Warning Mode</h2>
+            <span class="desc">A card at the top right of every page when a track is closing on this node.</span>
+        </div>
+        <div class="cfg-body">
+            <div class="toggle-row">
+                <label class="ds-switch"><input type="checkbox" id="approachOn"><span class="ds-switch-track"></span></label>
+                <div class="body">
+                    <div class="name">Warning Mode on in this browser</div>
+                    <div class="desc">Kept in this browser only. While it is on, a small Warning Mode pill shows in the top bar of every page: green when the tracker is answering, with the number of cards showing, and amber if it is not. One card per object: detected, then near at its closest point, then leaving for 30 seconds before it clears. Green means ADS-B identifies it, and its distances and closest approach are true. Orange means it is not identified: "Likely Drone" (slow and near) or "Likely Plane" is a guess, its closest approach is not known, and a distance with a + is the least it can be.</div>
+                </div>
+            </div>
+            <div class="cfg-row">
+                <div class="label-col">
+                    <label for="approachUnits">Card units</label>
+                    <span class="help">Feet and miles, or metres and kilometres, for the distances on the cards. Kept in this browser. It is the same choice as the Units toggle on the Tracker and Passive Radar pages, so changing one changes the other.</span>
+                </div>
+                <div>
+                    <select id="approachUnits" class="ds-input" style="width:auto;">
+                        <option value="imperial">Imperial (ft, mi)</option>
+                        <option value="metric">Metric (m, km)</option>
+                    </select>
+                </div>
+            </div>
+        </div></section>
+
+    {# ════ Data ════ #}
+    <h2 class="cfg-group">Data</h2>
+    <section id="detections" class="cfg-section">
+        <div class="cfg-section-head">
+            <h2>Detections download</h2>
+            <span class="desc">Every detection and track the node holds for the time picked, as one JSON file with the detector settings in force.</span>
+        </div>
+        <div class="cfg-body">
+            <div class="dev-row">
+                <select id="downloadWindow" class="ds-input" style="width:auto;" aria-label="How much of the record to download">
+                    <option value="300">Last 5 min</option>
+                    <option value="900">Last 15 min</option>
+                    <option value="3600">Last 1 h</option>
+                    <option value="14400" selected>Last 4 h (everything held)</option>
+                </select>
+                <button type="button" id="downloadBtn" class="ds-btn ghost">Download detections</button>
+                <span class="help" id="downloadMsg" role="status" style="margin:0;" hidden></span>
+            </div>
+            <div class="help" style="margin-top:10px;">Do it before Save and apply above: applying a configuration change restarts the radar and empties the record.</div>
+        </div>
+    </section>
+
+    {# ════ Recording ════ #}
+    <h2 class="cfg-group">Recording</h2>
     <section>
         <div class="section-head"><h2>Raw signal recorder</h2></div>
         <div class="dev-card">
@@ -48,6 +202,217 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+// Fetched rather than linked, so a tracker that cannot answer is said here
+// instead of leaving the page. See docs/features/config-editor.md#detections-download
+(function () {
+    var btn = document.getElementById('downloadBtn'), pick = document.getElementById('downloadWindow'), msg = document.getElementById('downloadMsg');
+    function say(text) { msg.textContent = text; msg.hidden = !text; }
+    btn.addEventListener('click', function () {
+        btn.disabled = true;
+        say('Preparing\u2026');
+        fetch('/developer/detections/download?window=' + encodeURIComponent(pick.value), { cache: 'no-store' })
+            .then(function (r) {
+                if (!r.ok) {
+                    return r.json().catch(function () { return {}; }).then(function (body) {
+                        throw new Error(body.error || 'the node answered ' + r.status);
+                    });
+                }
+                var named = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
+                return r.blob().then(function (blob) {
+                    var a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = named ? named[1] : 'detections.json';
+                    document.body.appendChild(a); a.click(); a.remove();
+                    setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+                    say('Saved ' + a.download + ' (' + (blob.size / 1048576).toFixed(blob.size < 104858 ? 2 : 1) + ' MB)');
+                });
+            })
+            .catch(function (e) { say('Not downloaded: ' + (e && e.message ? e.message : 'no answer from the node')); })
+            .finally(function () { btn.disabled = false; });
+    });
+})();
+</script>
+<script>
+(function () {
+    var box = document.getElementById('approachOn'), KEY = 'approachWarning.off';
+    try { box.checked = localStorage.getItem(KEY) !== '1'; } catch (e) { box.checked = true; }
+    box.addEventListener('change', function () {
+        try { if (box.checked) localStorage.removeItem(KEY); else localStorage.setItem(KEY, '1'); } catch (e) { /* not remembered */ }
+        if (window.ApproachWarning) window.ApproachWarning.poll();
+    });
+    // The cards read feet and miles until this browser has chosen metric.
+    var units = document.getElementById('approachUnits'), UNITS_KEY = 'display.units';
+    try { units.value = localStorage.getItem(UNITS_KEY) === 'metric' ? 'metric' : 'imperial'; } catch (e) { units.value = 'imperial'; }
+    units.addEventListener('change', function () {
+        try { localStorage.setItem(UNITS_KEY, units.value); } catch (e) { /* not remembered */ }
+    });
+})();
+</script>
+<script>
+// Processing: live readouts in physical units, and Save and apply enabled
+// once something here has changed. See docs/features/config-editor.md#processing-section
+(function() {
+    var form = document.getElementById('processingForm');
+    if (!form) return;
+    var C = 299792458;
+    // The data's first delay bin. Fixed and not on the form.
+    var DELAY_MIN = -10;
+
+    function num(name) {
+        var el = document.querySelector('[name="' + name + '"]');
+        return el && el.value !== '' ? Number(el.value) : NaN;
+    }
+    function fmt(x, digits) {
+        return Number.isFinite(x) ? x.toFixed(digits) : '?';
+    }
+    function set(name, text) {
+        var el = form.querySelector('[data-readout="process.' + name + '"]');
+        if (el) el.textContent = text;
+    }
+
+    function update() {
+        var fc = num('capture.fc'), fs = num('capture.fs');
+        var cpi = num('process.data_cpi'), span = num('process.ambiguity_dopplerMax');
+        var lambda = C / fc, binM = C / fs, res = 1 / cpi, mhz = fmt(fc / 1e6, 0) + ' MHz';
+        var minDop = num('process.detection_minDoppler');
+        var maxRep = num('process.detection_maxReportedDoppler');
+        var minDelay = num('process.detection_minDelay'), delayMax = num('process.ambiguity_delayMax');
+        var pfa = num('process.detection_pfa'), nTrain = num('process.detection_nTrain');
+        var nGuard = num('process.detection_nGuard'), nCentroid = num('process.detection_nCentroid');
+
+        // Rows sit on whole bins, so the slowest one tested can be above minDop.
+        var firstRow = Math.ceil(minDop / res - 1e-9) * res;
+        set('detection_minDoppler', minDop === 0
+            ? 'Every Doppler row is tested, including 0 Hz.'
+            : 'The slowest row tested is ' + fmt(firstRow, 0) + ' Hz, ' + fmt(firstRow * lambda, 1) +
+              ' m/s of bistatic range rate at ' + mhz + '. Nothing slower than ' +
+              fmt(firstRow * lambda / 2, 1) + ' m/s can be detected, in any direction.');
+        set('detection_maxReportedDoppler', !(maxRep < span)
+            ? 'At or beyond the ±' + fmt(span, 0) + ' Hz span, so it limits nothing.'
+            : fmt(maxRep, 0) + ' Hz is ' + fmt(maxRep * lambda, 0) + ' m/s at ' + mhz +
+              '. Faster targets are still processed, but not reported.');
+        set('detection_minDelay', minDelay === 0
+            ? 'Every delay is tested, including the direct signal\'s.'
+            : fmt(minDelay, 0) + ' bins is ' + fmt(minDelay * binM, 0) + ' m of bistatic range. A target nearer than ' +
+              fmt(minDelay * binM / 2, 0) + ' m to the receiver is hidden in every direction.');
+        set('ambiguity_delayMax', fmt(delayMax, 0) + ' bins is ' + fmt(delayMax * binM / 1000, 1) + ' km of bistatic range.');
+
+        // Cells tested x pfa. Doppler bins sit at whole multiples of 1/cpi.
+        var rows = 0, k, f;
+        for (k = -Math.floor(span / res + 1e-9); k <= span / res + 1e-9; k++) {
+            f = Math.abs(k * res);
+            if (f >= minDop && !(f > maxRep)) rows++;
+        }
+        var cols = Math.max(0, delayMax - Math.max(minDelay, DELAY_MIN) + 1);
+        set('detection_pfa', 'About ' + fmt(rows * cols * pfa, 1) + ' false alarms per ' + fmt(cpi, 2) +
+            ' s of data before merging (' + rows + ' Doppler rows by ' + cols + ' delays tested).');
+        var nCells = 2 * nTrain;
+        var alpha = nCells * (Math.pow(pfa, -1 / nCells) - 1);
+        set('detection_nTrain', 'Threshold ' + fmt(10 * Math.log10(alpha), 2) +
+            ' dB above the local noise, at this False Alarm Probability.');
+        set('detection_nGuard', fmt(nGuard, 0) + ' bins is ' + fmt(nGuard * binM, 0) + ' m either side.');
+        set('detection_nCentroid', 'Within ±' + fmt(nCentroid * binM, 0) + ' m and ±' + fmt(nCentroid * res, 0) + ' Hz.');
+    }
+
+    // Snapshot on load, as the save bar does for #configForm.
+    var btn = document.getElementById('processingSaveBtn');
+    var help = document.getElementById('processingSaveHelp');
+    var idle = help.textContent;
+    function read(el) { return el.type === 'checkbox' ? el.checked : el.value; }
+    var fields = form.querySelectorAll('input[name^="process."], select[name^="process."]');
+    var initial = Array.prototype.map.call(fields, read);
+    // A rejected save re-renders the submission, which is not what is saved.
+    var rejected = !!form.querySelector('.is-invalid');
+    function track() {
+        var n = 0;
+        fields.forEach(function(el, i) { if (read(el) !== initial[i]) n++; });
+        btn.disabled = !(n || rejected);
+        help.textContent = n ? n + ' unsaved change' + (n === 1 ? '' : 's') + ' in this section.' : idle;
+    }
+
+    function onChange() { update(); track(); }
+    form.addEventListener('input', onChange);
+    form.addEventListener('change', onChange);
+    // Profiles fill fields from script, which fires no input event.
+    window.processingChanged = onChange;
+    update();
+    track();
+})();
+
+
+// Detection profiles: fill the Processing fields, and say which profile the
+// fields match. See docs/features/config-editor.md#detection-profiles
+(function () {
+    var PROFILES = {{ profiles|tojson }};
+    var form = document.getElementById('processingForm');
+    var state = document.getElementById('profileState');
+    if (!form) return;
+    function field(key) { return form.querySelector('[name="process.' + key + '"]'); }
+    function same(el, v) {
+        if (v === null) return el.value === '';
+        return typeof v === 'number' ? el.value !== '' && Number(el.value) === v : el.value === String(v);
+    }
+    function matches(p) {
+        return Object.keys(p.values).every(function (k) { var el = field(k); return el && same(el, p.values[k]); });
+    }
+    function mark() {
+        var current = PROFILES.filter(matches)[0];
+        document.querySelectorAll('[data-profile]').forEach(function (b) {
+            b.classList.toggle('is-current', !!current && b.dataset.profile === current.id);
+        });
+        state.textContent = current ? 'The settings below match ' + current.name + '.' : 'The settings below are custom: they match no profile.';
+    }
+    document.querySelectorAll('[data-profile]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var p = PROFILES.filter(function (x) { return x.id === b.dataset.profile; })[0];
+            Object.keys(p.values).forEach(function (k) {
+                var el = field(k), v = p.values[k];
+                if (el) el.value = v === null ? '' : String(v);
+            });
+            if (window.processingChanged) window.processingChanged();
+            mark();
+            document.getElementById('processingSaveBtn').scrollIntoView({ block: 'center', behavior: 'smooth' });
+        });
+    });
+    form.addEventListener('input', mark);
+    form.addEventListener('change', mark);
+    mark();
+})();
+
+// Apply after a saved Processing change. The apply runs on the server; this
+// starts it and reports progress. See docs/features/config-editor.md#apply
+if (window.location.search.includes('saved=1')) {
+    history.replaceState({}, '', window.location.pathname);
+    (function () {
+        var btn = document.getElementById('processingSaveBtn');
+        var help = document.getElementById('processingSaveHelp');
+        if (!btn) return;
+        btn.disabled = true;
+        function fail(msg) { help.style.color = 'var(--danger)'; help.textContent = 'Saved, but not applied: ' + msg; }
+        function poll() {
+            fetch('/config/apply/status').then(function (r) { return r.json(); }).then(function (s) {
+                if (s.state === 'running') {
+                    var label = s.phase_label || 'Applying…';
+                    if (s.phase === 'settling' && s.settle_remaining) label += ' (' + s.settle_remaining + 's)';
+                    help.textContent = 'Saved. ' + label;
+                    setTimeout(poll, 1000);
+                } else if (s.state === 'failed') {
+                    fail(s.error || 'the apply failed.');
+                } else {
+                    help.style.color = 'var(--ok)';
+                    help.textContent = 'Saved and applied.';
+                }
+            }).catch(function () { setTimeout(poll, 2000); });
+        }
+        help.textContent = 'Saved. Applying…';
+        fetch('/config/apply', { method: 'POST', headers: { 'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content } })
+            .then(function (r) { return r.json(); })
+            .then(function (d) { if (d.success === false) fail(d.error || 'the apply was refused.'); else poll(); })
+            .catch(function (e) { fail(e.message); });
+    })();
+}
+</script>
 <script>
 (function () {
     const csrf = document.querySelector('meta[name="csrf-token"]').content;

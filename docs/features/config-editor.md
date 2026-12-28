@@ -3,8 +3,8 @@
 Configuration is [two pages](#two-pages). Radar Settings, at `/config`, is a form over the node's
 radar configuration (capture, location, ADS-B Truth, tar1090 and retina-tracker settings) plus
 Mode and SSH Access. Node Settings, at `/config/node`, is a set of panels that save on their own. On a node in
-[developer mode](#developer-mode), a Processing section at the top also exposes blah2's detection
-settings for testing, with its own form. See [Page layout](#page-layout) for how they are arranged.
+[developer mode](#developer-mode), the [Developer tab](#developer-tab) also exposes blah2's detection
+settings for testing, in a Processing section with its own form. See [Page layout](#page-layout) for how they are arranged.
 The radar fields are generated from Pydantic models, display the merged `config.yml` that the stack
 is actually running, and write only the user's overrides to `user.yml`. Saving is followed
 automatically by an apply, which runs retina-node's config-merger and restarts the stack.
@@ -16,7 +16,7 @@ automatically by an apply, which runs retina-node's config-merger and restarts t
 | [src/config_schema.py](../../src/config_schema.py) | Pydantic form models (`ProcessingFormConfig`, `CaptureFormConfig`, `LocationFormConfig`, `AdsbTruthConfig`, `Tar1090Config`, plus `ContactFormConfig` and `ClaimFormConfig` used by the setup routes), the Processing field paths, length caps, YAML load/save and dict helpers. |
 | [src/config_manager.py](../../src/config_manager.py) | `ConfigManager`: reads `config.yml` and `user.yml`, flattens nested YAML into form fields and back, parses the posted form, computes the overrides to write. |
 | [src/form_utils.py](../../src/form_utils.py) | `schema_to_form_fields`: turns a Pydantic model plus current values into the field dicts the template renders. Works on Pydantic v1 and v2. |
-| [src/routes/config.py](../../src/routes/config.py) | Blueprint: `/config`, `/config/node`, `/config/save`, `/config/processing/save`, `/config/apply`, `/config/apply/status`, `/config/rf-status`, plus `/ssh-keys`, `/ssh-keys/delete`, `/node-name` and `/node-name/apply`. Cross-field validation (location, ADS-B source, Processing). |
+| [src/routes/config.py](../../src/routes/config.py) | Blueprint: `/config`, `/config/node`, `/config/save`, `/config/apply`, `/config/apply/status`, `/config/rf-status`, plus `/ssh-keys`, `/ssh-keys/delete`, `/node-name` and `/node-name/apply`. Cross-field validation (location, ADS-B source). The Processing save and its cross-field rules are in `routes/developer.py`. |
 | [templates/config.html](../../templates/config.html) | Both pages, from one template (see [Two pages](#two-pages)): `render_field` macro, Processing section and its readouts, hand-built Tower and tar1090 sections, tower presets, mode switch, save bar, auto-apply, peak meter, Auto-Calibrate modal, administration panels. |
 | [src/routes/towers.py](../../src/routes/towers.py) | `/towers/cache/add` and `/towers/cache/remove`, used by the Cached Towers section. |
 | [static/calibrate.js](../../static/calibrate.js) | `RetinaCalibrate`, shared with the setup wizard's calibrate step. |
@@ -158,15 +158,14 @@ Radar Settings has four:
 
 | Group | Sections | Saved by |
 | --- | --- | --- |
-| Testing | Processing | Its own Save and apply, see [Processing section](#processing-section). [Developer mode](#developer-mode) only. |
 | Radar | Mode, Cached Towers, Tower, Capture | Apply changes (Mode is staged with it, see [Mode switch](#mode-switch)) |
 | ADS-B | ADS-B Truth, tar1090 | Apply changes |
 | Access | SSH Access | On its own |
 
 The groups are how an owner thinks about the node (what it is, what it listens to, what it is
 checked against, who can help with it), not how the settings are stored. Support is last on its
-page: it is set once and rarely revisited. Testing is first because the person tuning detection
-returns to it after every change. Mode leads the Radar group because it decides whether the
+page: it is set once and rarely revisited. The Drone Testing group (detection profiles and Processing) is not on
+these pages: it is on the [Developer tab](#developer-tab). Mode leads the Radar group because it decides whether the
 radar runs at all, and it is applied by the same Apply changes button as the sections below it.
 
 `#configForm`, the form Apply changes submits, wraps Cached Towers, Tower, Capture and the ADS-B
@@ -407,7 +406,7 @@ A staged Mode change counts as one unsaved change. Mode is not a form field, so 
 | Guard | Where | Why |
 | --- | --- | --- |
 | Setup Wizard in progress | `routes/config.py:_check_wizard_not_active` redirects every route in the blueprint to `/set-up`, except `/config/apply/status` | The wizard's tower step polls that status. A redirect would hand `fetch()` an HTML page: the request succeeds, `.json()` rejects, and the step re-polls forever with its spinner up and skip button hidden. Matched exactly, not by prefix, because `/config/apply` and `/config/save` mutate and must stay blocked. The same rule applies to `_CALIBRATION_ALLOWED_PREFIXES` in `app.py`. |
-| Auto-Calibrate running | `/config/save` and `/config/processing/save` (form-level error), `/set-up/filters` (409 from `ApplyService.check()`, before it writes) and `ApplyService.request()` (raises `ConfigChangeRefused`, 409) | The save is refused as well as the apply. Guarding only the apply would leave changes in `user.yml` that were never applied, and they would be swept silently into the next merge, including the one `/calibrate/apply` runs after a successful calibration. The apply check lives in `request()` so no future route can skip it. |
+| Auto-Calibrate running | `/config/save` and `/developer/processing/save` (form-level error), `/set-up/filters` (409 from `ApplyService.check()`, before it writes) and `ApplyService.request()` (raises `ConfigChangeRefused`, 409) | The save is refused as well as the apply. Guarding only the apply would leave changes in `user.yml` that were never applied, and they would be swept silently into the next merge, including the one `/calibrate/apply` runs after a successful calibration. The apply check lives in `request()` so no future route can skip it. |
 | Mender install in progress | `/config/apply` and `/set-up/filters` (before it writes), 409 | The install replaces the compose manifests config-merger runs against, and mender-update's own docker commands are outside the restart lock, so the two can genuinely run at once. The apply would also report success while skipping the restart, since the install sets `mode.txt` to `spectrum`. An install can end in rollback or reboot, so the user is asked to retry rather than having the apply held across it. |
 | retina-node missing | `/config/apply`, 400 | Nothing to apply to. |
 
@@ -431,29 +430,31 @@ the tooling dormant, so there is no separate developer build or OS image to keep
 
 | | Flag absent (every customer node) | Flag present |
 | --- | --- | --- |
-| `/config` | Rendered byte for byte as before the tooling existed | Adds the Testing group and its [Processing section](#processing-section), and a "Developer mode" pill beside the page title |
-| `/config/processing/save` | 404, so the server refuses it as well as the page hiding it | Saves the section |
+| `/config` | Rendered byte for byte as before the tooling existed | Adds a "Developer mode" pill beside the page title, nothing else |
+| `/developer/processing/save` | 404, so the server refuses it as well as the page hiding it | Saves the [Processing section](#processing-section) |
 | `/tracker` | No Drone display | Adds the [Drone view](tracker.md#drone-view), which draws at the limits the Processing section sets |
-| Developer tab | Not drawn in the sub-navigation | A third tab beside Home and Config |
-| `/developer`, `/developer/recorder/*` | 404 | The [Developer tab](#developer-tab) |
+| Developer tab | Not drawn in the sub-navigation | A tab after Views, Node and Radar. Everything developer-only is on it |
+| `/developer`, `/developer/recorder/*`, `/developer/detections/download` | 404 | The [Developer tab](#developer-tab) |
+| `/tracker/approach.json`, and `approach-warning.js` on every page | 404, not loaded | The [approach warning](approach-warning.md) |
 
 - **Who sets it.** Only someone with access to the node: `sudo touch /data/retina-gui/developer-mode`
   over ssh, or the equivalent through Mender. Nothing in the GUI writes it, so an owner cannot turn
   it on. Delete the file to turn it off.
 - **When it applies.** It is read on every request, so creating or deleting it takes effect on the
   next page load, with no restart. It lives in `/data`, so it survives OS updates.
-- **How the template keeps the customer page unchanged.** Everything developer-only in `config.html`
-  sits behind one `developer_mode` switch, set at the top of both the `content` and `scripts` blocks
-  (Jinja does not carry a `set` from one block into another). That covers the side-nav entries, the
-  section, its script and the scrollspy's `processing` id. The `{%-` whitespace control on those tags
-  is what keeps the flag-off page byte for byte the same, so keep it when editing them.
+- **How the customer pages stay unchanged.** Nothing developer-only is in `config.html` except the
+  pill, which reads the `developer_mode` value `app.py` injects into every template. The tooling is
+  in `developer.html`, whose routes are 404 without the flag.
 - **Tests.** `tests/test_developer_mode.py` covers both states and switching without a restart.
   `tests/test_config_layout.py` checks the page layout in both modes.
 
 ## Developer tab
 
 `routes/developer.py`, `templates/developer.html`. A page for tooling that is not part of the customer
-product. Today it holds one thing, the raw signal recorder.
+product, and the one place developer mode adds anything. It has three groups: **Drone Testing**, with
+[Detection profiles](#detection-profiles), the [Processing section](#processing-section) and the
+switch for the [approach warning](approach-warning.md); **Data**, with the
+[Detections download](#detections-download); and **Recording**, with the raw signal recorder.
 
 retina-gui records nothing itself. The `iq-recorder` service in the retina-node drone dev build does,
 and serves its own page on port 8091, LAN only. The tab is a thin same-origin front for it:
@@ -479,7 +480,7 @@ because it becomes part of a path.
 
 ## Processing section
 
-The Processing section, at the top of the page in its own Testing group and only in
+The Processing section, in the Drone Testing group of the [Developer tab](#developer-tab) and so only in
 [developer mode](#developer-mode), exposes the settings that
 decide what blah2 reports, so a test engineer can tune detection without editing YAML. What each
 setting does in blah2, and the measurements behind the copy, are in blah2-arm's
@@ -514,12 +515,14 @@ like any read-only field, but the save never writes them.
 `default.yml` predates them they show empty, and an empty value is not written: blah2 then tests
 every Doppler row and uses no window, as it did before the keys existed.
 
-**Its own form.** The section is above the Node group, whose panels have forms of their own, so it
-cannot be inside `#configForm`. It posts to `/config/processing/save` with its own Save and apply
-button, which stays disabled until a field in the section changes (or after a rejected save, whose
-values are not what is saved). The route redirects to `/config?saved=1`, so the usual auto-apply
-runs and its progress shows on the save bar. Apply changes does not save this section, and Save and
-apply does not save the others; the text beside the button says so.
+**Its own form and route.** It posts to `/developer/processing/save` (`routes/developer.py`) with
+its own Save and apply button, which stays disabled until a field in the section changes (or after
+a rejected save, whose values are not what is saved). The route refuses before it writes: 404
+outside developer mode, to `/set-up` while the setup wizard is in progress, and a form-level error
+while Auto-Calibrate or a software update is running or `ApplyService.check()` refuses. A saved
+change redirects to `/developer?saved=1`, where the page starts `/config/apply` once and shows its
+progress beside the button. The page has no Tower or Capture fields, so the centre frequency and
+sample rate the readouts need come from the merged config in two hidden inputs that are not posted.
 
 **Saving.** `ConfigManager.parse_processing_form` reads the `process.` fields. Unlike
 `parse_flat_form_data` it tries int and then float for every number, so a pfa written `1e-05` is a
@@ -549,6 +552,41 @@ sample rate from the Tower and Capture sections, so they follow unsaved edits th
 | False Alarm Probability | Expected false alarms per CPI: Doppler rows tested × delays tested × pfa |
 | Training Cells | The CA-CFAR threshold above the local noise, 10·log10(N(pfa^(-1/N) - 1)) with N = 2 × Training Cells |
 | Guard Cells, Merge Distance | As metres, and Hz for Merge Distance |
+
+## Detection profiles
+
+Above the Processing section on the Developer tab: three buttons (Drone, Plane, All-round) and a
+table of what each sets. A profile is a named set of Processing values, `DETECTION_PROFILES` in
+`routes/developer.py`, which is the one place to change a value; the table and the script are both
+drawn from it.
+
+- **A button only fills the form.** It writes the profile's values into the Processing fields and
+  nothing reaches the node until Save and apply, so a profile goes through the same validation,
+  guards and single apply as a hand edit, and can be adjusted before saving.
+- **Which profile is in force** is worked out in the page by comparing the fields with each
+  profile, so a hand-edited node reads as custom. Nothing is stored about the choice.
+- **What a profile leaves alone:** Training Cells, Guard Cells, the Clutter Filter and the fixed
+  fields. Integration Time is listed as fixed for all three until CPI testing gives per-profile
+  values; it then needs `data.cpi` to become writable here and in retina-node's merger.
+- **The values are starting points**, chosen from what each field's readout says, not yet tuned
+  against flights. Plane is the released settings.
+
+`tests/test_developer_tab.py` checks every profile passes `ProcessingFormConfig` and the cross-field
+rules.
+
+## Detections download
+
+The Data group of the [Developer tab](#developer-tab). `GET /developer/detections/download?window=`
+(`routes/developer.py`) returns the tracker sidecar's record for that many seconds as a JSON file:
+5 min, 15 min, 1 h or the 4 h the node holds, clamped like the Tracker's
+[View window](tracker.md#view-window). 404 outside developer mode. It is not on the Tracker page.
+
+The file is a header (`format`, `version`, `node_id`, `exported_at`, `requested_window_s`, `units`,
+and `settings` with the capture frequency and sample rate and the whole `process` section in
+force) followed by `snapshot`, the sidecar's first stream message spliced in byte for byte rather
+than re-encoded. The page fetches it rather than linking to it, so a tracker that cannot answer
+(502) is reported in the page. An apply restarts the radar and empties the record, so the page
+says to download first. It writes nothing on the node.
 
 ## Tower presets
 

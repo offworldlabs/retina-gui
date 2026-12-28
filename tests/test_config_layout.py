@@ -5,7 +5,7 @@ how an owner thinks about the node. These hold which sections each page has
 and their order, and the property the grouping must not break: every radar
 field is inside the form Apply changes submits, and nothing else is, apart
 from the Processing section's, which are inside a form of their own. That
-section and its Testing group exist only in developer mode, so the layout is
+section and its Drone Testing group exist only in developer mode, so the layout is
 checked in both modes. See docs/features/config-editor.md#page-layout.
 """
 
@@ -31,9 +31,9 @@ RADAR_LAYOUT = [
 # The sections Apply changes saves, in this order. Mode is in the Radar group
 # but outside the form: it is staged by its own control.
 FORM_SECTIONS = ["cached-towers", "tower", "capture", "truth", "tar1090"]
-# Developer mode adds one group, first, to the radar page only.
+# Developer mode adds nothing to the radar page: its Drone Testing group is on the Developer tab.
 # See docs/features/config-editor.md#developer-mode
-DEVELOPER_RADAR_LAYOUT = [("Testing", [("processing", "Processing")])] + RADAR_LAYOUT
+DEVELOPER_RADAR_LAYOUT = RADAR_LAYOUT
 
 
 def section_ids(layout):
@@ -166,9 +166,9 @@ def form_markup(page):
 
 def processing_form_markup(page):
     """The Processing form's markup, or "" outside developer mode."""
-    if '<form action="/config/processing/save"' not in page:
+    if '<form action="/developer/processing/save"' not in page:
         return ""
-    return page.split('<form action="/config/processing/save"')[1].split("</form>")[0]
+    return page.split('<form action="/developer/processing/save"')[1].split("</form>")[0]
 
 
 def test_the_form_wraps_the_tower_capture_and_ads_b_sections_and_nothing_else(radar_laid_out):
@@ -219,9 +219,8 @@ def test_the_form_posts_every_radar_field_on_the_page(radar_laid_out):
 def test_the_processing_form_posts_every_processing_field_and_only_those(app_client, telemetry, developer_mode):
     """The Processing section saves on its own, so its fields must all be in
     its own form, and none of them anywhere else."""
-    page = app_client.get("/config").data.decode()
-    main = page.split("<main>")[1].split("</main>")[0]
-    everywhere = [field_name(f) for f in named_fields(main) if field_name(f).startswith("process.")]
+    page = app_client.get("/developer").data.decode()
+    everywhere = [field_name(f) for f in named_fields(page) if field_name(f).startswith("process.")]
     inside = [field_name(f) for f in named_fields(processing_form_markup(page))
               if field_name(f) != "csrf_token"]
     assert inside and all(n.startswith("process.") for n in inside)

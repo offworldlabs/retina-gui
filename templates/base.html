@@ -57,6 +57,9 @@
 </div>
 
 {% block scripts %}{% endblock %}
+{# The approach warning, on every page, in developer mode only. The setup
+   wizard blanks this block. See docs/features/approach-warning.md #}
+{% block approach %}{% if developer_mode %}<script src="{{ url_for('static', filename='approach-warning.js') }}"></script>{% endif %}{% endblock %}
 {# The guided tutorial, drawn over this page. Only present while a tour step
    lives here. See docs/features/tutorial.md #}
 {% if tutorial %}
