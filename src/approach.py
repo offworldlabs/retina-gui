@@ -24,7 +24,7 @@ MAX_WARNINGS = 8
 # holds it there and then watches the target leave. See the doc's Stages.
 HERE_WITHIN_S = 12.0
 # With no ADS-B: a track whose bistatic range never changed faster than this,
-# inside this range, is called a likely drone. A guess. See the doc.
+# inside this range, is called a possible drone. A guess. See the doc.
 DRONE_MAX_RATE_MPS = 45.0
 DRONE_MAX_RANGE_M = 10_000.0
 EARTH_RADIUS_M = 6_371_000.0
@@ -125,7 +125,7 @@ def _kind(track, found, categories=None):
     rate = max(found.get("closing_mps") or 0.0, peak if isinstance(peak, (int, float)) else 0.0)
     slow = rate <= DRONE_MAX_RATE_MPS
     near = (found.get("range_m") or 2 * found["now_m"]) <= DRONE_MAX_RANGE_M
-    return "Likely Drone" if slow and near else "Likely Plane"
+    return "Possible Drone" if slow and near else "Possible Plane"
 
 
 def _leaving(rows, rx):
