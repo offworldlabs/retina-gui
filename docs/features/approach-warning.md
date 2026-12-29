@@ -19,7 +19,7 @@ only: it is part of the developer build, not the customer product.
 ## What the box shows
 
 ```
-Object Detected: Likely Drone          x
+Object Detected: Possible Drone          x
 Closest approach: not known
 ETA                                 0:42
 2500 ft+  ----------------------<
@@ -81,7 +81,7 @@ Each card has a minimize button beside its X. A minimized card is one line: the 
 distance with its direction head, and the same time the full card shows, still counting.
 
 ```
-Likely Plane              2050 ft+ <   0:35      +  x
+Possible Plane              2050 ft+ <   0:35      +  x
 ```
 
 `layout` in `approach-warning.js` decides each card's size after every poll and on a window resize:
@@ -135,19 +135,19 @@ their two ellipses intersected. Nothing here does that: each node warns from its
 | Has an `adsb_hex`, category A1 to A6 | `Plane, ADS-B Confirmed` |
 | Has an `adsb_hex`, category B6 | `Drone, ADS-B Confirmed` |
 | Has an `adsb_hex`, any other or no category | `Aircraft, ADS-B Confirmed` |
-| No ADS-B, slow and near | `Likely Drone` |
-| No ADS-B, otherwise | `Likely Plane` |
+| No ADS-B, slow and near | `Possible Drone` |
+| No ADS-B, otherwise | `Possible Plane` |
 
 The stream carries no aircraft kind, so the category comes from the tar1090 server named in
 `truth.adsb.tar1090`: `_adsb_categories` in `routes/tracker.py` reads its `/data/aircraft.json`,
 only when a track is ADS-B matched, with a 1.5 s timeout and a 15 s cache. If that fails the
 aircraft is still confirmed, as `Aircraft`, rather than guessed at.
 
-Without ADS-B the label is a guess from speed and range: `Likely Drone` when the bistatic range
+Without ADS-B the label is a guess from speed and range: `Possible Drone` when the bistatic range
 has never changed faster than `DRONE_MAX_RATE_MPS` (the fitted closing rate and the track's
 `max_velocity_ms`) inside `DRONE_MAX_RANGE_M`. A slow or distant aircraft crossing at an angle can
 read as a drone, and a helicopter without ADS-B cannot be told from a plane. A card that has said
-`Likely Plane` does not go back to `Likely Drone` as the target slows.
+`Possible Plane` does not go back to `Possible Drone` as the target slows.
 
 ## Which tracks count
 

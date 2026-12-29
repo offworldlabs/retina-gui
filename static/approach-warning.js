@@ -93,7 +93,7 @@
         if (w) {
             // A guess does not go back from plane to drone as the target slows to turn;
             // an ADS-B confirmed label always replaces a guess.
-            if (s.w && s.w.kind === 'Likely Plane' && w.kind === 'Likely Drone') w.kind = s.w.kind;
+            if (s.w && s.w.kind === 'Possible Plane' && w.kind === 'Possible Drone') w.kind = s.w.kind;
             // While near, the ETA only runs down: a slow turn at the closest point would
             // otherwise make it jump to minutes.
             var running = s.stage === 'near' ? s.eta - (now - s.at) / 1000 : Infinity;

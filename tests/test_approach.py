@@ -28,25 +28,25 @@ def one(tracks, rx=None):
     return approach.approaching({"tracks": tracks}, rx, now_ms=NOW)
 
 
-def test_a_slow_near_closing_track_is_a_likely_drone_with_no_closest_approach():
+def test_a_slow_near_closing_track_is_a_possible_drone_with_no_closest_approach():
     (w,) = one({"a": track(closing(2.0, 15))})
-    assert w["kind"] == "Likely Drone" and w["basis"] == "range"
+    assert w["kind"] == "Possible Drone" and w["basis"] == "range"
     assert w["closest_m"] is None
     # Fitted range now is 1.865 km: at least half that away, and 1865 m / 15 m/s to run out.
     assert w["now_m"] == pytest.approx(932, abs=2)
     assert w["eta_s"] == pytest.approx(124.3, abs=0.5)
 
 
-def test_a_fast_or_far_track_without_adsb_is_a_likely_plane():
+def test_a_fast_or_far_track_without_adsb_is_a_possible_plane():
     (fast,) = one({"a": track(closing(8.0, 120))})
     (far,) = one({"a": track(closing(20.0, 40))})
-    assert fast["kind"] == "Likely Plane" and far["kind"] == "Likely Plane"
+    assert fast["kind"] == "Possible Plane" and far["kind"] == "Possible Plane"
 
 
 def test_a_track_that_peaked_fast_earlier_is_not_called_a_drone():
     tr = track(closing(2.0, 15))
     tr["meta"] = {"max_velocity_ms": 90}
-    assert one({"a": tr})[0]["kind"] == "Likely Plane"
+    assert one({"a": tr})[0]["kind"] == "Possible Plane"
 
 
 @pytest.mark.parametrize("delays", [
@@ -130,7 +130,7 @@ def test_the_route_is_a_404_outside_developer_mode(app_client, stream):
 def test_the_route_reports_the_warnings(app_client, developer_mode, stream):
     body = app_client.get("/tracker/approach.json").get_json()
     assert body["available"] is True
-    assert [w["kind"] for w in body["warnings"]] == ["Likely Drone"]
+    assert [w["kind"] for w in body["warnings"]] == ["Possible Drone"]
 
 
 def test_an_unreachable_tracker_is_reported_not_raised(app_client, developer_mode, monkeypatch):
