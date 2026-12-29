@@ -35,7 +35,7 @@
 
     {% block footer %}
     <footer class="foot">
-        <span>Node <span class="mono">{{ node_id or '-' }}</span></span>
+        <span>Node <span class="mono" id="footerNodeId">{{ node_id or '-' }}</span></span>
         {% if not desktop_mode %}<span>owl-os <span class="mono">{{ owl_os_version or '-' }}</span></span>{% endif %}
         <span>retina-node <span class="mono">{{ retina_node_version or 'Not installed' }}</span></span>
         <div class="foot-spacer"></div>

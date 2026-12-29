@@ -11,12 +11,13 @@ See docs/features/device-state-and-telemetry.md#telemetry-status-document.
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 # Past this, the service is no longer running. It writes every ~10s
 # (retina-telemetry's STATUS_INTERVAL_S), so a restart never trips it.
 STALE_AFTER = timedelta(minutes=2)
 
-# Normal states that pass on their own; their `detail` is suppressed. An
+# Normal states that pass on their own; a Pi's `detail` is suppressed in them. An
 # exclusion list on purpose, so a fault state added later surfaces by default.
 # See docs/features/device-state-and-telemetry.md#transient-states.
 TRANSIENT_STATES = frozenset({"registering", "awaiting_config", "starting"})
@@ -62,6 +63,24 @@ def _sentence(detail):
     return detail[0].upper() + detail[1:]
 
 
+def _web_address(value):
+    """The address, or None unless it is http(s) with a host: pages make links of it."""
+    try:
+        parts = urlsplit(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return value if parts and parts.scheme in ("http", "https") and parts.netloc else None
+
+
+def _link(document):
+    """The document's `link` object, or None when it is missing or not an object."""
+    link = document.get("link")
+    if not isinstance(link, dict):
+        return None
+    return {**link, **{key: _web_address(link.get(key))
+                       for key in ("verification_uri", "verification_uri_complete")}}
+
+
 class TelemetryStatus:
     """Reads retina-telemetry's status document. Never raises.
 
@@ -78,8 +97,10 @@ class TelemetryStatus:
         Keys:
             state:      the raw state string from the document, or None
             detail:     prose to show verbatim, or None when there is nothing
-                        worth saying (see TRANSIENT_STATES)
-            node_ref:   live value, falling back to the last known one
+                        worth saying (on a Pi, see TRANSIENT_STATES). A
+                        desktop node's is always passed on
+            node_ref:   live value, falling back to the last known one,
+                        except on a desktop node that isn't linked
             node_id:    as reported by telemetry, which reads it directly
             stale:      True when the document is too old to believe, meaning
                         the container is not running
@@ -87,15 +108,19 @@ class TelemetryStatus:
                         timestamp was missing or unreadable
             claim:      where the node's claim stands, as {state, email,
                         undeliverable}, or None
+            link:       where a desktop node's account link stands, as the
+                        document has it, or None. link_view.py names the view.
         """
         document = self._load()
         if document is None:
             return None
 
+        link = _link(document)
         node_ref = document.get("node_ref")
         if node_ref:
             self._remember_node_ref(node_ref)
-        else:
+        # A desktop node that isn't linked has no node behind it.
+        elif link is None or link.get("state") == "linked":
             node_ref = self._recall_node_ref()
 
         state = document.get("state")
@@ -104,7 +129,7 @@ class TelemetryStatus:
 
         return {
             "state": state,
-            "detail": None if state in TRANSIENT_STATES else _sentence(detail),
+            "detail": None if link is None and state in TRANSIENT_STATES else _sentence(detail),
             "node_ref": node_ref,
             "node_id": document.get("node_id"),
             # Undatable means stale: retina-telemetry always writes `written_at`.
@@ -114,6 +139,9 @@ class TelemetryStatus:
             # older than spec 1.4.0). Never default this to "unclaimed".
             # See docs/features/device-state-and-telemetry.md#claim-state.
             "claim": document.get("claim"),
+            # Written on a desktop node only.
+            # See docs/features/desktop-mode.md#linking-to-an-account.
+            "link": link,
         }
 
     # ── The document ───────────────────────────────────────────

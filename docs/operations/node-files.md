@@ -55,6 +55,7 @@ locations are cross-repo contracts: do not rename them without changing the othe
 | `telemetry-consent.json` | `DeviceState` | retina-gui, **retina-telemetry** | Consent records. Required for registration. |
 | `telemetry-contact.json` | `DeviceState` | retina-gui, **retina-telemetry** | Owner contact details: name and phone. The owner's email is in `telemetry-claim.json`. |
 | `telemetry-claim.json` | `DeviceState` | retina-gui, **retina-telemetry** | The owner's one email: it claims the node and is how we contact them. |
+| `link-request.json` | `DeviceState.save_link_request` | retina-gui, **retina-telemetry** | Desktop only: the owner's ask for a code to [link the computer](../features/desktop-mode.md#linking-to-an-account) with. |
 | `telemetry-node-ref` | `TelemetryStatus` | retina-gui | Cached node identifier, so the home page can show it while `status.json` is briefly empty after a restart. |
 | `towers-cache.json` | `DeviceState` | retina-gui | Cached tower search results. |
 | `authorized_keys` | `SSHKeyManager` | retina-gui, sshd | SSH public keys, mode 0644 so sshd can read it. |
@@ -109,7 +110,7 @@ default to `dev_data/` in the repo instead of `/data`.
 | `USER_CONFIG_PATH` | `/data/retina-node/config/user.yml` | |
 | `MERGED_CONFIG_PATH` | `/data/retina-node/config/config.yml` | |
 | `RETINA_NODE_PATH` | `/data/mender-docker-compose/current/manifests` | Compose project directory |
-| `NODE_ID_FILE` | `/data/mender/node_id` | |
+| `NODE_ID_FILE` | `/data/mender/node_id` | Desktop: `node_id` in retina-telemetry's directory (`${TELEMETRY_DATA_DIR}/node_id`), there once the computer is linked. |
 | `TOWER_FINDER_URL` | `https://tower-finder.retina.fm` | |
 | `CARTO_API_KEY` | empty | See [CARTO basemap key](#carto-basemap-key) |
 | `BLAH2_API_URL` | `http://localhost:3000` | |

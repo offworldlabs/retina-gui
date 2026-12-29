@@ -6,7 +6,8 @@
 
 {% block head %}
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <style>html, body { overflow: hidden; }</style>
+    <style>html, body { overflow: hidden; }</style>{% if desktop_mode %}
+    <link rel="stylesheet" href="/static/link.css">{% endif %}
 {% endblock %}
 
 {# Own chrome: no navbar or subnav. The fleet bar stays (inside .wiz below) so
@@ -66,7 +67,7 @@
             {% if not desktop_mode %}
             {% include "setup/_name.html" %}
             {% endif %}
-            {% include "setup/_claim.html" %}
+            {% if desktop_mode %}{% include "setup/_link.html" %}{% else %}{% include "setup/_claim.html" %}{% endif %}
             {% include "setup/_complete.html" %}
 
         </div>
@@ -144,10 +145,11 @@
                connects a node that is already sited, tuned and named. setup.js
                relabels Send as Resend while the box holds the stored address. #}
             <div id="stepBtns-account" class="step-foot-btns" style="display:none;">
-                <button type="button" class="ds-btn ghost"   id="wizClaimSkipBtn">Skip</button>
+                {% if desktop_mode %}{# Worded by static/link.js. Writes nothing either way. #}<button type="button" class="ds-btn ghost" id="linkNextBtn">Do it later</button>
+                {% else %}<button type="button" class="ds-btn ghost"   id="wizClaimSkipBtn">Skip</button>
                 {% if not claim_owned %}
                 <button type="button" class="ds-btn primary" id="wizClaimSendBtn">{% if claim.get('email') %}Resend link and continue{% else %}Send link and continue{% endif %}</button>
-                {% endif %}
+                {% endif %}{% endif %}
             </div>
 
             {# Complete. The tutorial is the recommended way out on a first run;
@@ -171,7 +173,8 @@
 {% block scripts %}
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="/static/calibrate.js"></script>
-    <script src="/static/setup.js"></script>
+    <script src="/static/setup.js"></script>{% if desktop_mode %}
+    <script src="/static/link.js"></script>{% endif %}
     <script>
         {% if towers_cache and towers_cache.lat is not none and towers_cache.lon is not none %}
         // Rehydrate the last search so a reload onto the tower step can search

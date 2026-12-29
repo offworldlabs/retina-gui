@@ -87,7 +87,9 @@ then one closing step back on Summary.
 A desktop node serves no Summary page, so its run never tours Summary. It leaves out the steps
 marked `host_only` (Wi-Fi network and SSH Access), says only Radar and Spectrum in the Mode step,
 says "Click Config in the bar at the top" in the Open Configuration step, and closes on Home with
-a centred card, so Finish returns to Home. See [desktop-mode.md](desktop-mode.md#hidden-features).
+a centred card, so Finish returns to Home. Its System information step is about the account card,
+since the Telemetry card shows there only once the computer is linked. See
+[desktop-mode.md](desktop-mode.md#hidden-features).
 
 ### The welcome
 

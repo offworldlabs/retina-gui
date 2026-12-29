@@ -20,7 +20,7 @@ shape of the app, then the feature doc for the area you are changing.
 | [features/config-editor.md](features/config-editor.md) | The schema-driven radar config editor |
 | [features/ota-updates.md](features/ota-updates.md) | Mender OS and stack updates |
 | [features/sdr-mode.md](features/sdr-mode.md) | Radar vs spectrum mode, restarting the SDRplay service |
-| [features/desktop-mode.md](features/desktop-mode.md) | The GUI as a container on a desktop node: compose rules, the SDR API restart, hidden features, the wizard, the RSPduo watchdog, the image |
+| [features/desktop-mode.md](features/desktop-mode.md) | The GUI as a container on a desktop node: compose rules, the SDR API restart, hidden features, the wizard, linking to an account, the RSPduo watchdog, the image |
 | [features/towers.md](features/towers.md) | Tower finder integration, tower presets, and the sample rate and notches that follow a tower's band |
 | [features/radar.md](features/radar.md) | The Passive Radar page and its Live and Max-Hold views |
 | [features/tracker.md](features/tracker.md) | The Tracker page, including Stored Detections |
@@ -45,6 +45,7 @@ Use this to find the doc to update when you change a file.
 | `src/mender.py`, `src/routes/mender_routes.py` | [features/ota-updates.md](features/ota-updates.md) |
 | `src/routes/sdr.py` | [features/sdr-mode.md](features/sdr-mode.md), and its desktop branches in [features/desktop-mode.md](features/desktop-mode.md) |
 | `src/node_platform.py`, `src/compose.py`, `src/desktop_watchdog.py` | [features/desktop-mode.md](features/desktop-mode.md) |
+| `src/link_view.py`, `src/routes/link.py`, `static/link.js`, `static/link.css`, `templates/link.html`, `templates/_link_panel.html`, `templates/_link_card.html`, `templates/setup/_link.html` | [features/desktop-mode.md#linking-to-an-account](features/desktop-mode.md#linking-to-an-account) |
 | `Dockerfile`, `.dockerignore`, `.github/workflows/build-retina-gui.yml` | [features/desktop-mode.md#container-image](features/desktop-mode.md#container-image) |
 | `src/network_manager.py`, `src/routes/network.py` | No doc yet: the prose is short and stays in code. Write `features/network.md` if it grows. |
 | `src/routes/towers.py` | [features/towers.md](features/towers.md) |

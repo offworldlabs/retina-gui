@@ -25,6 +25,8 @@ import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 
+from node_platform import is_desktop
+
 INSTALL_LOCK_TIMEOUT = timedelta(minutes=40)
 MENDER_STATUS_TIMEOUT = timedelta(hours=2)
 SETUP_WIZARD_TIMEOUT = timedelta(hours=24)
@@ -37,6 +39,9 @@ CALIBRATE_LOCK_TIMEOUT = timedelta(minutes=20)
 # Nothing re-prompts older records.
 # See docs/features/device-state-and-telemetry.md#consent-version-and-wording.
 TELEMETRY_CONSENT_VERSION = "2026-10-26"
+# The same for the desktop wording of that step, where nobody is asked to
+# accept remote management. At most 32 characters, the server's limit.
+DESKTOP_CONSENT_VERSION = "2026-12-29-desktop"
 
 # Publishing is a condition of participation, so there is no UI for it. Only
 # honest while the agreements step checkbox discloses it (a matched pair).
@@ -80,6 +85,9 @@ class DeviceState:
         # Cross-repo contract, read by retina-telemetry. The owner's one email,
         # which also claims the node; the contact document carries none.
         self.telemetry_claim_file = os.path.join(data_dir, "telemetry-claim.json")
+        # Cross-repo contract, read by retina-telemetry on a desktop node: the
+        # owner's ask for a code to link this computer with.
+        self.link_request_file = os.path.join(data_dir, "link-request.json")
         self.dev_mode = dev_mode
 
     # ── State Queries ──────────────────────────────────────────
@@ -420,16 +428,19 @@ class DeviceState:
             return None
         return consent if isinstance(consent, dict) else None
 
-    def save_telemetry_consent(self, version=TELEMETRY_CONSENT_VERSION):
+    def save_telemetry_consent(self, version=None):
         """Record that the owner accepted the terms.
 
         Call from the agreements step and nowhere else: neither end may write
         a consent the owner was not shown. Shape mirrors the wire's
         `Agreements`. `accepted_at` must be timezone-aware (the wire rejects
         naive ones, unlike every other timestamp here), and is kept when the
-        same version is re-accepted.
+        same version is re-accepted. A desktop node has its own version and no
+        `remote_management`: its step does not ask for it.
         See docs/features/device-state-and-telemetry.md#telemetry-consent.
         """
+        desktop = is_desktop()
+        version = version or (DESKTOP_CONSENT_VERSION if desktop else TELEMETRY_CONSENT_VERSION)
         existing = self.get_telemetry_consent() or {}
         accepted_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -439,7 +450,7 @@ class DeviceState:
         record = {"version": version, "accepted_at": accepted_at}
         self._write_json_atomically(self.telemetry_consent_file, {
             "licence": dict(record),
-            "remote_management": dict(record),
+            **({} if desktop else {"remote_management": dict(record)}),
             "publication": {**record, "choice": TELEMETRY_PUBLICATION_CHOICE},
         })
 
@@ -515,6 +526,29 @@ class DeviceState:
         }
         self._write_json_atomically(self.telemetry_claim_file, document)
         return document
+
+    # ── The ask for a link code ────────────────────────────────
+
+    def save_link_request(self) -> str:
+        """Ask retina-telemetry for a new link code. Returns the `requested_at` written.
+
+        Telemetry handles each value once, so it always differs from the one
+        in the file, even when the clock was set back. Raises OSError when it
+        cannot be written.
+        See docs/features/desktop-mode.md#linking-to-an-account.
+        """
+        try:
+            with open(self.link_request_file) as f:
+                previous = json.load(f)["requested_at"]
+        except (OSError, ValueError, KeyError, TypeError):
+            previous = None
+        now = datetime.now(timezone.utc)
+        for moment in (now, now + timedelta(milliseconds=1)):
+            requested_at = moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+            if requested_at != previous:
+                break
+        self._write_json_atomically(self.link_request_file, {"requested_at": requested_at})
+        return requested_at
 
     def _write_json_atomically(self, path, payload):
         """Write JSON via a temp file and a rename.

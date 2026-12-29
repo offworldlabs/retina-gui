@@ -145,6 +145,19 @@ class TestOnADesktopNode:
         assert 'wizRemoteToggle' not in panel(html, 'contact')
         assert calls == []  # no mender-update, busctl or any other host tool
 
+    def test_a_desktop_node_links_to_an_account_instead_of_giving_an_email(self, app_client, monkeypatch):
+        """And finishes without it: the step's one button only moves on."""
+        import app as app_module
+        monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+        app_client.post('/set-up/save-step', json={'step': 'account'})
+        html = page(app_client)
+        assert 'id="linkPanel"' in panel(html, 'account')
+        assert 'wizClaim' not in html
+        assert 'id="linkNextBtn">Do it later</button>' in html
+        app_client.post('/set-up/save-step', json={'step': 'complete'})
+        assert app_module.device_state.has_completed_setup_wizard()
+        assert not app_module.device_state.is_setup_wizard_in_progress()
+
     def test_a_desktop_node_s_page_never_asks_mender(self):
         """Those routes are refused there, and a refused cloud services
         call would hold the owner on the agreements step."""

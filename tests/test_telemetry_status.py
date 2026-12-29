@@ -61,6 +61,10 @@ class TestDetailSuppression:
         write_status(reader, state=state, detail="this is normal and will pass")
         assert reader.read()["detail"] is None
 
+    def test_a_desktop_keeps_the_detail_of_a_transient_state(self, reader):
+        write_status(reader, state="awaiting_config", detail="a setting was refused", link={"state": "linked"})
+        assert reader.read()["detail"] == "A setting was refused"
+
     @pytest.mark.parametrize("state", ["no_identity", "no_agreement", "revoked", "no_detections"])
     def test_actionable_states_show_detail(self, reader, state):
         write_status(reader, state=state, detail="something needs doing")
@@ -134,6 +138,22 @@ class TestStaleness:
         assert reader.read()["stale"] is False
 
 
+class TestAccountLink:
+    def test_the_link_is_passed_on_without_an_address_that_is_not_a_web_page(self, reader):
+        """Pages make links of these addresses."""
+        write_status(reader, link={"state": "waiting", "user_code": "WDJB-MJHT",
+                                   "verification_uri": "https://example.com/link",
+                                   "verification_uri_complete": "javascript:alert(1)"})
+        assert reader.read()["link"] == {"state": "waiting", "user_code": "WDJB-MJHT",
+                                         "verification_uri": "https://example.com/link",
+                                         "verification_uri_complete": None}
+
+    def test_a_missing_or_broken_link_reads_as_none(self, reader):
+        for fields in ({}, {"link": "linked"}):
+            write_status(reader, **fields)
+            assert reader.read()["link"] is None
+
+
 class TestLastReportInWords:
     """`2026-08-16T09:49:52Z` makes the operator do arithmetic to answer the
     only question it is there for — how long the service has been quiet."""
@@ -205,6 +225,16 @@ class TestNodeRefCache:
 
         write_status(reader, state="streaming", node_ref=None)
         assert reader.read()["node_ref"] == "ndeaaaaaaaaaaaa"
+
+    def test_a_desktop_that_is_no_longer_linked_shows_no_remembered_node(self, reader):
+        write_status(reader, state="streaming", node_ref="nde4f2k9xq7m3b8", link={"state": "linked"})
+        reader.read()
+
+        write_status(reader, state="unregistered", node_ref=None, link={"state": "link_again"})
+        assert reader.read()["node_ref"] is None
+
+        write_status(reader, state="awaiting_config", node_ref=None, link={"state": "linked"})
+        assert reader.read()["node_ref"] == "nde4f2k9xq7m3b8"
 
     def test_unwritable_cache_does_not_break_the_read(self, reader):
         """The cache is a display convenience; losing it must not cost us the

@@ -11,6 +11,11 @@ import re
 import subprocess
 import tempfile
 
+from node_platform import is_desktop
+
+# What pages show for the id of a desktop node that is not linked to an account.
+NOT_LINKED = "Not linked yet"
+
 # Has to fit on a card and inside a TXT record.
 MAX_LENGTH = 48
 
@@ -27,9 +32,12 @@ def receiver_name(name, node_id):
 
     The one rule for every writer, so /config/save and /towers/select cannot
     disagree about what the receiver is called. Always a string: a node named
-    "1234" or "true" must not reach the config as an int or a bool.
+    "1234" or "true" must not reach the config as an int or a bool. An unlinked
+    desktop node has no id, and what pages say instead is not a name.
     See docs/features/config-editor.md#receiver-name.
     """
+    if is_desktop() and node_id in (None, "", "Unknown", NOT_LINKED):
+        node_id = "This computer"
     return str(name or "").strip() or str(node_id or "")
 
 
