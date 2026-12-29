@@ -29,7 +29,30 @@ bp = Blueprint('developer', __name__, url_prefix='/developer')
 
 RECORDER_TIMEOUT_S = 5
 # Mirrors iq-recorder's NAME_RE (retina-node, another repo); it checks again.
-RECORDING_NAME = re.compile(r"rec-\d{8}T\d{6}Z")
+# rec-<node id>-<UTC time>, or rec-<UTC time> for a recording made before the
+# recorder put the node id in the name.
+RECORDING_NAME = re.compile(r"rec-(?:[A-Za-z0-9]{1,32}-)?\d{8}T\d{6}Z")
+_UNLABELLED = re.compile(r"rec-(\d{8}T\d{6}Z)")
+
+
+def _node_label():
+    """This node's id as it goes into a recording's name: letters and digits only.
+
+    The recorder's container cannot see the node's identity file, so the id is
+    handed to it with each start. Empty when the node has no id to give."""
+    from app import get_node_id
+    node_id = get_node_id()
+    if not node_id or node_id == 'Unknown':   # what get_node_id answers when there is none
+        return ""
+    return re.sub(r"[^A-Za-z0-9]", "", str(node_id))[:32]
+
+
+def _download_name(name):
+    """The file name a download is saved under. A recording whose own name has
+    no node id (an older recording, or an older recorder) gets this node's, so
+    two nodes' downloads never share a name."""
+    label, old = _node_label(), _UNLABELLED.fullmatch(name)
+    return f"rec-{label}-{old.group(1)}.tar" if old and label else f"{name}.tar"
 
 
 def _recorder_url() -> str:
@@ -227,7 +250,11 @@ def recorder_start():
         delay = float(delay)
     except (TypeError, ValueError):
         return jsonify({"available": True, "refusals": ["Delay must be a number of minutes."]}), 400
-    return _post('/start', {"minutes": minutes, "delay": delay})
+    form = {"minutes": minutes, "delay": delay}
+    label = _node_label()
+    if label:
+        form["node"] = label   # a recorder that predates this ignores it
+    return _post('/start', form)
 
 
 @bp.route('/recorder/cancel', methods=['POST'])
@@ -265,7 +292,7 @@ def recorder_download():
     if upstream.status_code != 200:
         upstream.close()
         abort(409 if upstream.status_code == 409 else 404)
-    headers = {"Content-Disposition": f'attachment; filename="{name}.tar"', "Cache-Control": "no-store"}
+    headers = {"Content-Disposition": f'attachment; filename="{_download_name(name)}"', "Cache-Control": "no-store"}
     if upstream.headers.get("Content-Length"):
         headers["Content-Length"] = upstream.headers["Content-Length"]
     return Response(stream_with_context(upstream.iter_content(256 * 1024)), mimetype="application/x-tar",

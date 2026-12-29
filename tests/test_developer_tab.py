@@ -61,6 +61,9 @@ class _Stream:
         self.closed = True
 
 
+TEST_NODE = "ret7a000001"   # the node id in the tests' config
+
+
 @pytest.fixture
 def recorder(monkeypatch):
     fake = FakeRecorder()
@@ -107,11 +110,12 @@ def test_status_is_relayed(app_client, developer_mode, recorder):
 
 def test_start_sends_max_and_returns_the_status(app_client, developer_mode, recorder):
     body = app_client.post("/developer/recorder/start", json={"minutes": "max", "delay": 0}).get_json()
-    assert recorder.posts == [("start", {"minutes": "max", "delay": 0.0})]
+    assert recorder.posts == [("start", {"minutes": "max", "delay": 0.0, "node": TEST_NODE})]
     assert body["available"] is True and body["phase"] == "idle"
     app_client.post("/developer/recorder/start", json={})                       # the button's default
     app_client.post("/developer/recorder/start", json={"minutes": "8", "delay": "3"})
-    assert recorder.posts[1:] == [("start", {"minutes": "max", "delay": 0.0}), ("start", {"minutes": 8.0, "delay": 3.0})]
+    assert recorder.posts[1:] == [("start", {"minutes": "max", "delay": 0.0, "node": TEST_NODE}),
+                                  ("start", {"minutes": 8.0, "delay": 3.0, "node": TEST_NODE})]
 
 
 @pytest.mark.parametrize("body", [{"minutes": "lots"}, {"minutes": 5, "delay": "soon"}, {"minutes": None}])
@@ -155,13 +159,72 @@ def test_posts_need_the_csrf_token(app_client, developer_mode, recorder):
         app.config["WTF_CSRF_ENABLED"] = False
 
 
+# ── The node id in a recording's name ──────────────────────────
+
+@pytest.fixture
+def node_id(monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(app_module, "get_node_id", lambda: "reta1b2c3d4")
+    return "reta1b2c3d4"
+
+
+def test_start_hands_the_recorder_this_nodes_id(app_client, developer_mode, recorder, node_id):
+    """The recorder cannot see the node's identity file, so each start carries the id."""
+    app_client.post("/developer/recorder/start", json={})
+    assert recorder.posts == [("start", {"minutes": "max", "delay": 0.0, "node": "reta1b2c3d4"})]
+
+
+def test_a_node_with_no_id_sends_none_and_changes_no_name(app_client, developer_mode, recorder, monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(app_module, "get_node_id", lambda: "Unknown")   # its answer when there is no id
+    r = app_client.get("/developer/recorder/download?name=rec-20261218T141804Z")
+    assert r.data == b"tar-bytes"
+    assert r.headers["Content-Disposition"] == 'attachment; filename="rec-20261218T141804Z.tar"'
+    app_client.post("/developer/recorder/start", json={})
+    assert recorder.posts == [("start", {"minutes": "max", "delay": 0.0})]
+
+
+def test_only_letters_and_digits_of_the_id_are_sent(app_client, developer_mode, recorder, monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(app_module, "get_node_id", lambda: "re/t..a-1 " + "x" * 40)
+    app_client.post("/developer/recorder/start", json={})
+    sent = recorder.posts[0][1]["node"]
+    assert sent.isalnum() and sent.startswith("reta1x") and len(sent) == 32
+
+
+def test_a_recording_named_for_its_node_is_deleted_and_downloaded(app_client, developer_mode, recorder, node_id):
+    name = "rec-reta1b2c3d4-20261229T184500Z"
+    app_client.post("/developer/recorder/delete", json={"name": name})
+    assert recorder.posts == [("delete", {"name": name})]
+    r = app_client.get("/developer/recorder/download?name=" + name)
+    assert r.status_code == 200 and recorder.downloads == [name] and r.data == b"tar-bytes"
+    assert r.headers["Content-Disposition"] == f'attachment; filename="{name}.tar"'
+
+
+def test_an_older_recording_downloads_under_this_nodes_id(app_client, developer_mode, recorder, node_id):
+    """Two nodes started in the same second: the recorder is asked for the name
+    it knows, and the file the browser saves says which node it came from."""
+    r = app_client.get("/developer/recorder/download?name=rec-20261218T141804Z")
+    assert recorder.downloads == ["rec-20261218T141804Z"] and r.data == b"tar-bytes"
+    assert r.headers["Content-Disposition"] == 'attachment; filename="rec-reta1b2c3d4-20261218T141804Z.tar"'
+
+
+@pytest.mark.parametrize("name", ["rec--20261218T141804Z", "rec-a/b-20261218T141804Z", "rec-..-20261218T141804Z",
+                                  "rec-a b-20261218T141804Z", "rec-" + "x" * 33 + "-20261218T141804Z",
+                                  "rec-reta1b2c3d4-20261218T141804Z/.."])
+def test_a_name_with_a_bad_node_part_is_not_a_recording_name(app_client, developer_mode, recorder, name):
+    assert app_client.get("/developer/recorder/download", query_string={"name": name}).status_code == 404
+    assert app_client.post("/developer/recorder/delete", json={"name": name}).status_code == 400
+    assert recorder.downloads == [] and recorder.posts == []
+
+
 # ── Download ───────────────────────────────────────────────────
 
 
 def test_download_passes_the_tar_straight_through(app_client, developer_mode, recorder):
     r = app_client.get("/developer/recorder/download?name=rec-20261218T141804Z")
     assert r.status_code == 200 and r.data == b"tar-bytes"
-    assert r.headers["Content-Disposition"] == 'attachment; filename="rec-20261218T141804Z.tar"'
+    assert r.headers["Content-Disposition"] == f'attachment; filename="rec-{TEST_NODE}-20261218T141804Z.tar"'
     assert r.headers["Content-Length"] == "9" and r.mimetype == "application/x-tar"
     assert recorder.downloads == ["rec-20261218T141804Z"]
 

@@ -475,8 +475,16 @@ that is not installed or not running is reported in the page, not raised.
 **Start recording** sends `minutes: "max"`: the recorder works out the longest recording the free
 space allows and reports it as `max_minutes_now`, which the page shows before the button is pressed.
 All the safety rules (free-space floors, record once, stop for an update) are the recorder's own and
-are not repeated here. A recording name is checked against `rec-<UTC time>` here as well as there,
-because it becomes part of a path.
+are not repeated here. A recording name is checked here as well as there, because it becomes part
+of a path.
+
+A recording is named `rec-<node id>-<UTC time>`, so that two nodes started in the same second do
+not make the same name. The recorder's container cannot see the node's identity file, so
+`/developer/recorder/start` hands it this node's id (`node`, letters and digits only) with every
+start. A recorder that predates this ignores it and names the recording `rec-<UTC time>`; both forms
+are accepted here. A download of a recording whose own name has no node id is saved as
+`rec-<node id>-<UTC time>.tar` all the same (`_download_name`); the folder inside the tar keeps the
+name the recorder gave it. A node with no id sends none and changes no name.
 
 ## Processing section
 
