@@ -63,9 +63,9 @@ refuses what it is given:
 | Rule | Detail |
 | --- | --- |
 | Environment | `os.environ` overlaid with the `KEY=VALUE` lines of the file named by `RETINA_DESKTOP_ENV`. The GUI's own `DATA_DIR` is not the node's, so the file must set a non-empty `DATA_DIR`. If the variable is unset, the file cannot be read or it has no `DATA_DIR` line, nothing runs and the call returns a failed `CompletedProcess`. `DOCKER_HOST` and `DOCKER_CONTEXT` lines in the file are ignored: they are for the desktop app's own Docker CLI on the host, and the GUI uses the socket mounted into its container. |
-| Protected services | `retina-gui` and `node-identity` (`PROTECTED_SERVICES`). A call that names one raises `ValueError`. |
+| Protected services | `retina-gui` (`PROTECTED_SERVICES`). A call that names it raises `ValueError`. |
 | `down` | Always a `ValueError`. |
-| `--no-deps` | Added to `up` and `run`. Without it compose starts a service's dependencies, and `node-identity` is one. |
+| `--no-deps` | Added to `up` and `run`. Without it compose also starts or recreates a service's dependencies. `sdrplay-api` is one, and it is restarted only on purpose. |
 | `--remove-orphans` | Dropped. |
 | Bare `up` | Expanded to the services from `config --services` minus the protected ones (`desktop_services`). With `--force-recreate` it also leaves out `sdrplay-api`: only `restart_sdrplay_service` restarts the SDR API, before its settle window. |
 | Any other bare lifecycle command | `stop`, `restart`, `rm`, `start`, `kill`, `create`, `pause` and `unpause` with no service named raise `ValueError`. |

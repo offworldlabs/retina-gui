@@ -15,9 +15,9 @@ from node_platform import is_desktop
 log = logging.getLogger(__name__)
 
 PROJECT = "retina-node"
-# The GUI's own container and the node's identity. Each one's
-# container_name equals its service name, which stack_reconcile relies on.
-PROTECTED_SERVICES = ("retina-gui", "node-identity")
+# The GUI's own container. Its container_name equals its service name, which
+# stack_reconcile relies on.
+PROTECTED_SERVICES = ("retina-gui",)
 SDRPLAY_SERVICE = "sdrplay-api"
 
 # Subcommands that create, start, stop or remove containers. On a desktop node
@@ -69,7 +69,8 @@ def run(args, *, cwd, project=PROJECT, **kwargs) -> subprocess.CompletedProcess:
                          f"{', '.join(touched) or 'the whole project'}")
     if sub_at is not None:
         options = [a for a in args[sub_at + 1:end] if a != "--remove-orphans"]
-        # Without it compose starts dependencies, and node-identity is one.
+        # Without it compose also starts or recreates dependencies, and the SDR
+        # API, one of them, is restarted only on purpose.
         if sub in ("up", "run") and "--no-deps" not in options:
             options.insert(0, "--no-deps")
         args = [*args[:sub_at + 1], *options, *args[end:]]
