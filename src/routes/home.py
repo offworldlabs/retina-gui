@@ -16,7 +16,7 @@ def index():
     and the banner is what moves you between nodes from there.
     """
     from app import config_mgr, device_state, get_node_id, mender, ssh_keys, telemetry_status
-    from routes.fleet import node_dashboard_url
+    from routes.fleet import FLEET_MAP_URL, node_dashboard_url
 
     if device_state.is_setup_wizard_in_progress():
         return redirect('/set-up')
@@ -64,6 +64,7 @@ def index():
                            telemetry=telemetry,
                            node_dashboard_url=node_dashboard_url(
                                (telemetry or {}).get('node_ref')),
+                           fleet_map_url=FLEET_MAP_URL,
                            mode=get_current_mode())
 
 
