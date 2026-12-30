@@ -115,6 +115,11 @@ def _readonly_field(**kwargs):
     return Field(**kwargs)
 
 
+# The RSPduo's tuning range, in Hz.
+FC_MIN_HZ = 1_000
+FC_MAX_HZ = 2_000_000_000
+
+
 class CaptureFormConfig(BaseModel):
     """Flat capture config for form display."""
     fs: Literal[62500, 125000, 250000, 500000, 1000000, 2000000] = Field(
@@ -122,7 +127,10 @@ class CaptureFormConfig(BaseModel):
         description="Hz. How much of the broadcast signal the radar captures. 2000000 gives the sharpest "
                     "range detail (recommended); lower values blur range but reduce processing load."
     )
-    fc: int = Field(title="Center Frequency", description="Hz. Set based on the tower you have chosen.")
+    # The RSPduo tunes 1 kHz to 2 GHz. Without bounds a zero or negative value
+    # reached blah2. See docs/features/config-editor.md#validation
+    fc: int = Field(ge=FC_MIN_HZ, le=FC_MAX_HZ, title="Center Frequency",
+                    description="Hz. Set based on the tower you have chosen.")
     device_type: str = _readonly_field(title="Device Type")
     device_agcSetPoint: int = Field(le=0, title="AGC Set Point", description="dBFS. Not recommended to be changed.")
     device_gainReductionA: int = Field(ge=20, le=59, title="Reference Gain Reduction", description="20-59 dB, higher=less gain")

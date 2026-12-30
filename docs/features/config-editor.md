@@ -342,6 +342,10 @@ own, so dropping the key would let the next merge put the default straight back 
 the clearing. `compute_user_overrides` still discards the `""` when it matches what is already
 merged.
 
+The center frequency is held to the RSPduo's tuning range, 1 kHz to 2 GHz (`FC_MIN_HZ`, `FC_MAX_HZ`
+in `config_schema.py`). The box carries the same `min` and `max`, but the server check is the one
+that counts: before it, a zero or negative frequency posted past the browser was saved.
+
 ## Save and apply
 
 ```
@@ -394,6 +398,9 @@ settle window) looking like a hang and being re-clicked into a second, colliding
 `docker compose` run. In spectrum mode only config-merger runs: blah2 is intentionally stopped and
 must not be restarted until the user switches back to radar. See [architecture.md](../architecture.md)
 for the apply service.
+
+A staged Mode change counts as one unsaved change. Mode is not a form field, so its script marks
+`#modeSegmented` with `data-staged` and fires `owl:mode-staged`, which the counter listens for.
 
 ### Leaving with unsaved changes
 
