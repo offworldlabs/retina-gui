@@ -1,7 +1,8 @@
 # Config editor
 
-The `/config` page is a form over the node's radar configuration (capture, location, ADS-B Truth,
-tar1090 and retina-tracker settings) plus a set of panels that save on their own. On a node in
+Configuration is [two pages](#two-pages). Radar Settings, at `/config`, is a form over the node's
+radar configuration (capture, location, ADS-B Truth, tar1090 and retina-tracker settings) plus
+Mode and SSH Access. Node Settings, at `/config/node`, is a set of panels that save on their own. On a node in
 [developer mode](#developer-mode), a Processing section at the top also exposes blah2's detection
 settings for testing, with its own form. See [Page layout](#page-layout) for how they are arranged.
 The radar fields are generated from Pydantic models, display the merged `config.yml` that the stack
@@ -15,8 +16,8 @@ automatically by an apply, which runs retina-node's config-merger and restarts t
 | [src/config_schema.py](../../src/config_schema.py) | Pydantic form models (`ProcessingFormConfig`, `CaptureFormConfig`, `LocationFormConfig`, `AdsbTruthConfig`, `Tar1090Config`, plus `ContactFormConfig` and `ClaimFormConfig` used by the setup routes), the Processing field paths, length caps, YAML load/save and dict helpers. |
 | [src/config_manager.py](../../src/config_manager.py) | `ConfigManager`: reads `config.yml` and `user.yml`, flattens nested YAML into form fields and back, parses the posted form, computes the overrides to write. |
 | [src/form_utils.py](../../src/form_utils.py) | `schema_to_form_fields`: turns a Pydantic model plus current values into the field dicts the template renders. Works on Pydantic v1 and v2. |
-| [src/routes/config.py](../../src/routes/config.py) | Blueprint: `/config`, `/config/save`, `/config/processing/save`, `/config/apply`, `/config/apply/status`, `/config/rf-status`, plus `/ssh-keys`, `/ssh-keys/delete` and `/node-name`. Cross-field validation (location, ADS-B source, Processing). |
-| [templates/config.html](../../templates/config.html) | The page: `render_field` macro, Processing section and its readouts, hand-built Tower and tar1090 sections, tower presets, mode switch, save bar, auto-apply, peak meter, Auto-Calibrate modal, administration panels. |
+| [src/routes/config.py](../../src/routes/config.py) | Blueprint: `/config`, `/config/node`, `/config/save`, `/config/processing/save`, `/config/apply`, `/config/apply/status`, `/config/rf-status`, plus `/ssh-keys`, `/ssh-keys/delete`, `/node-name` and `/node-name/apply`. Cross-field validation (location, ADS-B source, Processing). |
+| [templates/config.html](../../templates/config.html) | Both pages, from one template (see [Two pages](#two-pages)): `render_field` macro, Processing section and its readouts, hand-built Tower and tar1090 sections, tower presets, mode switch, save bar, auto-apply, peak meter, Auto-Calibrate modal, administration panels. |
 | [src/routes/towers.py](../../src/routes/towers.py) | `/towers/cache/add` and `/towers/cache/remove`, used by the Cached Towers section. |
 | [static/calibrate.js](../../static/calibrate.js) | `RetinaCalibrate`, shared with the setup wizard's calibrate step. |
 | retina-node `config-merger/script/merge_config.py` | Builds `config.yml` from `default.yml`, `user.yml` and `forced.yml` (separate repo). |
@@ -116,26 +117,61 @@ This shapes the schema in a few ways:
   checks such as `CONTACT_COUNTRY_PATTERN` and `CLAIM_EMAIL_PATTERN` are applied in
   `routes/setup.py`. Length caps are portable and stay on the model.
 
+## Two pages
+
+The sub-nav has three tabs: Views, Node and Radar. Views is the Home page at `/`: the page
+keeps the name Home in the code and in these docs, and only its tab and heading read Views.
+Configuration is the other two tabs, Node and Radar. Each page is
+headed with the longer name, Node Settings or Radar Settings, which is what this doc calls them:
+
+| Tab | Page | URL | For | Holds |
+| --- | --- | --- | --- | --- |
+| Node | Node Settings | `/config/node` | Managing the node: administration and everything set once | Identifiers, Node Claim, How We Reach You, Network, Setup Wizard, Tutorial, Cloud Services, Remote Support |
+| Radar | Radar Settings | `/config` | The technical settings an owner returns to when tuning | Mode, Cached Towers, Tower, Capture, ADS-B Truth, tar1090, SSH Access, and Processing in developer mode |
+
+Both are `templates/config.html`. The route passes `config_page` (`RADAR_PAGE` or `NODE_PAGE` in
+`routes/config.py`), and the template renders only that page's sections, modals and scripts, so
+neither page carries the other's markup or polls for it. No section is on both pages, and
+`tests/test_config_layout.py` checks that none was lost or doubled.
+
+Radar Settings keeps `/config` because everything that returns to the page belongs to it: the
+save and apply endpoints live under `/config`, a rejected save re-renders it, a successful save
+redirects to it with `?saved=1`, the SSH key routes redirect to it, and the
+[calibration hold](../architecture.md#calibration-hold) sends the browser there to watch a run.
+Node Settings is under `/config/` so the same wizard guard and calibration exemption cover it
+without a second list to keep in step.
+
+The tab labels are written in `templates/base.html` (the sub-nav) and `templates/config.html`
+(the page title and heading); the tutorial's steps name them too.
+
 ## Page layout
 
-The side nav and the page share one order, in six groups:
+On each page the side nav and the page share one order. Node Settings has three groups:
+
+| Group | Sections | Saved by |
+| --- | --- | --- |
+| Node | Identifiers, Node Claim, How We Reach You, Network | Each on its own |
+| Setup | Setup Wizard, Tutorial | Links; nothing to save |
+| Support | Cloud Services, Remote Support | Each on its own |
+
+Radar Settings has four:
 
 | Group | Sections | Saved by |
 | --- | --- | --- |
 | Testing | Processing | Its own Save and apply, see [Processing section](#processing-section). [Developer mode](#developer-mode) only. |
-| Node | Identifiers, Mode, Node Claim, How We Reach You, Network | Each on its own (Mode on Apply changes, see [Mode switch](#mode-switch)) |
-| Radar | Cached Towers, Tower, Capture | Apply changes |
+| Radar | Mode, Cached Towers, Tower, Capture | Apply changes (Mode is staged with it, see [Mode switch](#mode-switch)) |
 | ADS-B | ADS-B Truth, tar1090 | Apply changes |
-| Other | SSH Access, Setup Wizard, Tutorial | Each on its own |
-| Support | Cloud Services, Remote Support | Each on its own |
+| Access | SSH Access | On its own |
 
 The groups are how an owner thinks about the node (what it is, what it listens to, what it is
-checked against, who can help with it), not how the settings are stored. Support is last: it is
-set once and rarely revisited. Testing is first because the person tuning detection returns to
-it after every change.
+checked against, who can help with it), not how the settings are stored. Support is last on its
+page: it is set once and rarely revisited. Testing is first because the person tuning detection
+returns to it after every change. Mode leads the Radar group because it decides whether the
+radar runs at all, and it is applied by the same Apply changes button as the sections below it.
 
-`#configForm`, the form Apply changes submits, wraps the Radar and ADS-B groups and nothing else.
-Every other section has inputs or forms of its own, so it has to stay outside: a form cannot
+`#configForm`, the form Apply changes submits, wraps Cached Towers, Tower, Capture and the ADS-B
+group and nothing else; it and the save bar are on Radar Settings only, and Node Settings posts
+no radar field. Every other section has inputs or forms of its own, so it has to stay outside: a form cannot
 contain another form, and an Enter key in a contact box would otherwise submit the radar settings.
 A new section that saves on its own goes in a group outside the form, and a new radar section
 goes inside it, or its fields are silently left out of the POST, which the server reads as those
@@ -150,7 +186,7 @@ in the side nav and in the page, and `tests/test_config_layout.py` holds both to
 Section names are in title case (Node Claim, SSH Access), the same in the side nav, on the
 section's own heading and wherever the page or the setup wizard points an owner at a section.
 
-The scrollspy at the bottom of `config.html` lists the section ids in page order and marks the
+The scrollspy at the bottom of `config.html` lists each page's section ids in page order and marks the
 first one on screen as active, so a section added to the page has to be added there as well.
 A link that has just been clicked stays active until the owner scrolls by hand: the last
 sections on the page are short, so the page cannot scroll them to the top, and "first one on
@@ -190,11 +226,12 @@ The section that lists the wizard's search results, and was called Tower before,
 
 The receiver is the node, so `location.rx.name` is not a second name to keep. One rule decides
 it everywhere: the node's name as set under Identifiers, falling back to the node ID when the
-node is unnamed, always as a string. `node_name.receiver_name` is that rule, and both writers
-call it: `/config/save` and the wizard's tower step (`/towers/select`).
+node is unnamed, always as a string. `node_name.receiver_name` is that rule, and all three writers
+call it: `/config/save`, the wizard's tower step (`/towers/select`) and the Node tab's rename
+(`/node-name/apply`, see [Applying a rename](#applying-a-rename)).
 
-It is decided on the server, not posted. The Tower section shows the name read-only and sends no
-copy of it, so a crafted POST cannot set a different one, and a node named `1234` or `true` stays
+It is decided on the server, not posted. The Tower section shows the name read-only, with a link
+to Identifiers on Node Settings where it is changed, and sends no copy of it, so a crafted POST cannot set a different one, and a node named `1234` or `true` stays
 a string rather than being typed by `parse_flat_form_data` into an int or a bool. On pydantic v2
 a coerced name fails `LocationFormConfig` on every Apply, which is how the typing bug showed up.
 
@@ -365,6 +402,13 @@ for the apply service.
 A staged Mode change counts as one unsaved change. Mode is not a form field, so its script marks
 `#modeSegmented` with `data-staged` and fires `owl:mode-staged`, which the counter listens for.
 
+### Leaving with unsaved changes
+
+Radar Settings asks before the browser leaves with unsaved changes, since the Node tab and the
+Tower section's Identifiers link both leave the page. It uses the same count as the save bar.
+Apply changes, Discard and Restart radar leave on purpose, so they do not ask: they call
+`RetinaConfigForm.allowLeave()` or submit the form.
+
 ### Guards
 
 | Guard | Where | Why |
@@ -448,7 +492,7 @@ like any read-only field, but the save never writes them.
 `default.yml` predates them they show empty, and an empty value is not written: blah2 then tests
 every Doppler row and uses no window, as it did before the keys existed.
 
-**Its own form.** The section is above the Node group, whose panels have forms of their own, so it
+**Its own form.** The section is above the Radar group, whose panels have forms of their own, so it
 cannot be inside `#configForm`. It posts to `/config/processing/save` with its own Save and apply
 button, which stays disabled until a field in the section changes (or after a rejected save, whose
 values are not what is saved). The route redirects to `/config?saved=1`, so the usual auto-apply
@@ -685,18 +729,18 @@ save bar does not claim changes that are already on disk.
 Everything that is not a radar field saves on its own endpoint, immediately, rather than waiting
 for Apply changes. Mode is the exception: it posts to `/sdr/mode`, but the page stages the choice
 and sends it as part of the Apply changes flow, so a mode switch and a config change are applied
-together. These sections are spread across the Node, Support and Other groups (see
-[Page layout](#page-layout)); what they share is how they save.
+together. Mode and SSH Access are on Radar Settings; the rest are Node Settings (see
+[Two pages](#two-pages) and [Page layout](#page-layout)); what they share is how they save.
 
 | Section | Group | Endpoint | Notes |
 | --- | --- | --- | --- |
-| Identifiers | Node | `POST /node-name` | See below. |
+| Identifiers | Node | `POST /node-name/apply` | Its button is Apply: see [Applying a rename](#applying-a-rename). |
 | Node Claim | Node | `POST /set-up/claim` | The owner's one email: it claims the node and is how we reach them. |
 | How We Reach You | Node | `POST /set-up/contact` | Optional name and phone. No email, see [One email](#one-email). |
 | Network | Node | (page script) | Status, scan, manual entry, connect. |
-| SSH Access | Other | `POST /ssh-keys`, `/ssh-keys/delete` | Form posts that redirect back to `/config`. |
-| Setup Wizard | Other | link to `/set-up` | |
-| Tutorial | Other | link to `/tutorial` | Runs the guided tutorial alone. See [tutorial.md](tutorial.md). |
+| SSH Access | Access | `POST /ssh-keys`, `/ssh-keys/delete` | Form posts that redirect back to `/config`. |
+| Setup Wizard | Setup | link to `/set-up` | |
+| Tutorial | Setup | link to `/tutorial` | Runs the guided tutorial alone. See [tutorial.md](tutorial.md). |
 | Cloud Services | Support | (page script) | Disabling also switches off Remote Support. |
 | Remote Support | Support | `/remote-access/toggle`, `/remote-access/shell` | Two independent toggles. |
 
@@ -717,6 +761,40 @@ addresses the node by it, so a rename cannot break a bookmark or an SSH config. 
 wizard's "Name your node" step posts to the same `/node-name` route, which is the one config
 route the wizard's redirect lets through while setup is in progress (see
 [setup-wizard.md](setup-wizard.md#name-your-node)).
+
+#### Applying a rename
+
+The Name row's button is Apply, not Save, and posts to `/node-name/apply`. The name is in two
+places: the node's own label, and `location.rx.name` in the radar config (see
+[Receiver name](#receiver-name)), which the Home page's heading and everything downstream of the
+running config read. A plain save left the second on the old name until the next Apply changes,
+which is on the other tab. Apply does both:
+
+1. Validates the name.
+2. Works out whether the radar config has to change (`_renamed_user_config`): when either the
+   running config or `user.yml` names the receiver differently. `user.yml` counts because it can
+   hold an earlier rename whose restart failed, which the next merge would bring back. Only a node
+   with retina-node installed and a complete location has a receiver to name; any other node just
+   saves the label.
+3. If it does, refuses before writing anything, on the same two checks `/config/apply` makes:
+   `device_state.is_any_update_in_progress()` and `ApplyService.check()`. A refusal leaves the old
+   name everywhere and says why.
+4. Writes `location.rx.name` to `user.yml`, saves the label, and calls `ApplyService.request()`
+   once. `user.yml` goes first, so if it cannot be written nothing has changed; if the label then
+   cannot be saved, `user.yml` is put back.
+
+Only that one key in `user.yml` changes. The location is not rebuilt from the running config, as
+`/config/save` does with the posted form, because `user.yml` may hold a tower that is saved but not
+merged yet (its apply failed or is still waiting). Rebuilding would drop that tower and keep its
+frequency.
+
+The page then polls `/config/apply/status` and keeps the button off until the apply ends, so a
+second press cannot queue a second restart. The row's help text says the radar restarts for about
+a minute. A name the radar already has restarts nothing.
+
+`/node-name` itself is unchanged and is still what the setup wizard posts to: mid-wizard there is
+no location yet, and the tower step writes the receiver name when there is. `/node-name/apply` is
+not in `_WIZARD_ALLOWED_PATHS`, so it redirects to the wizard like the rest of Configuration.
 
 The address shown is the node's own `http://<node_id>.local`, deliberately not `owl.local`: that
 name is answered by every node on the network at once, so checking it proves only that some node is
