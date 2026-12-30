@@ -29,7 +29,7 @@ There are two ways in, and both are a plain link to `/tutorial`:
 - The setup wizard's last step recommends the tour to anyone setting up a node for the first
   time. Its footer offers **Start tutorial** as the primary button and **Go to dashboard** beside
   it. See [setup-wizard.md](setup-wizard.md#completion).
-- The Tutorial section of the Configuration page (in the Other group) has **Launch tutorial**,
+- The Tutorial section of Node Settings (in the Setup group) has **Launch tutorial**,
   which runs the tour alone without re-running setup.
 
 `/tutorial` redirects to the first step's page. While the setup wizard is in progress it

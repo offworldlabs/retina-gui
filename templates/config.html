@@ -161,7 +161,7 @@
         {# ════ Testing ════ #}
         <h2 class="cfg-group">Testing</h2>
         {# ── Processing ──
-           Its own form: it sits above the Node group, outside #configForm.
+           Its own form: it sits above the Radar group, outside #configForm.
            See docs/features/config-editor.md#processing-section #}
         {% set proc = {} %}
         {% for f in processing_fields %}{% set _ = proc.update({f.name: f}) %}{% endfor %}
@@ -1308,6 +1308,7 @@ var NODE_ID = {{ node_id | tojson }};
                 if (d.success) {
                     loadedMode = newMode;
                     errorMsg.style.display = 'none';
+                    if (window.RetinaConfigForm) window.RetinaConfigForm.allowLeave();
                     form.submit(); // HTMLFormElement.submit() bypasses the submit event
                 } else {
                     // Leave selectedMode at the failed target so clicking Apply again retries.
@@ -1921,10 +1922,26 @@ if (window.location.search.includes('saved=1')) {
     form.addEventListener('input', update);
     form.addEventListener('change', update);
 
+    // The Node tab is one click away, so ask before unsaved changes are lost.
+    // Saving, Discard and Restart radar leave on purpose and say so first.
+    // See docs/features/config-editor.md#leaving-with-unsaved-changes
+    let leaving = false;
+    form.addEventListener('submit', function(e) {
+        // A staged mode cancels this submit and may yet be refused.
+        if (!e.defaultPrevented) leaving = true;
+    });
+    window.addEventListener('pageshow', function() { leaving = false; });
+    window.addEventListener('beforeunload', function(e) {
+        if (leaving || countChanges() === 0) return;
+        e.preventDefault();
+        e.returnValue = '';
+    });
+
     // Adopt values written to config by something else (today, Auto-Calibrate
     // saving a run). Change the fields AND move the baseline, or a later Save
     // undoes them. See docs/features/config-editor.md#adopting-the-persisted-values
     window.RetinaConfigForm = {
+        allowLeave: function() { leaving = true; },
         adoptSaved: function(values) {
             Object.keys(values).forEach(function(name) {
                 if (values[name] === null || values[name] === undefined) return;
@@ -1945,7 +1962,10 @@ if (window.location.search.includes('saved=1')) {
 
 // Discard button reloads page
 const discardBtn = document.getElementById('discardBtn');
-if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
+if (discardBtn) discardBtn.addEventListener('click', () => {
+    if (window.RetinaConfigForm) window.RetinaConfigForm.allowLeave();
+    location.reload();
+});
 
 {% endif %}
 {% if not on_radar %}
@@ -2754,6 +2774,7 @@ if (discardBtn) discardBtn.addEventListener('click', () => location.reload());
                 return;
             }
             restartBtn.disabled = true;
+            if (window.RetinaConfigForm) window.RetinaConfigForm.allowLeave();
             window.location.href = '/config?saved=1';
         });
     }

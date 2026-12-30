@@ -445,8 +445,10 @@ def test_nothing_an_owner_reads_still_sends_them_to_the_configuration_page():
     root = os.path.join(os.path.dirname(__file__), "..")
     setup_dir = os.path.join(root, "templates", "setup")
     paths = [os.path.join(setup_dir, name) for name in sorted(os.listdir(setup_dir))]
-    paths += [os.path.join(root, "templates", "config.html"), os.path.join(root, "static", "setup.js")]
+    paths += [os.path.join(root, "templates", "config.html"), os.path.join(root, "static", "setup.js"),
+              os.path.join(root, "templates", "login.html")]
     for path in paths:
         text = _owner_text(path)
         assert "Configuration page" not in text, path
+        assert "from Configuration" not in text and "under Configuration" not in text, path
         assert "Home and" not in text, path

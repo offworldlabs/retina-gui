@@ -690,7 +690,7 @@ comments explain individual rules in place.
 
 When `tutorial` is set, `base.html` also loads `tutorial.css`, the tour payload and
 `tutorial.js`, which draws the guided tutorial over the page. Elements on the Summary, Home and
-Configuration pages, in the fleet bar and on the sub-nav's Config link carry `data-tutorial` attributes naming what the tour
+Configuration pages, in the fleet bar and on the sub-nav's Node and Radar tabs carry `data-tutorial` attributes naming what the tour
 points at; they have no other effect. See [tutorial.md](features/tutorial.md#targets).
 
 The EULA and the Privacy Policy are PDFs under `static/legal/`, served by `/eula` and

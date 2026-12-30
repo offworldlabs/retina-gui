@@ -395,6 +395,13 @@ settle window) looking like a hang and being re-clicked into a second, colliding
 must not be restarted until the user switches back to radar. See [architecture.md](../architecture.md)
 for the apply service.
 
+### Leaving with unsaved changes
+
+Radar Settings asks before the browser leaves with unsaved changes, since the Node tab and the
+Tower section's Identifiers link both leave the page. It uses the same count as the save bar.
+Apply changes, Discard and Restart radar leave on purpose, so they do not ask: they call
+`RetinaConfigForm.allowLeave()` or submit the form.
+
 ### Guards
 
 | Guard | Where | Why |
@@ -478,7 +485,7 @@ like any read-only field, but the save never writes them.
 `default.yml` predates them they show empty, and an empty value is not written: blah2 then tests
 every Doppler row and uses no window, as it did before the keys existed.
 
-**Its own form.** The section is above the Node group, whose panels have forms of their own, so it
+**Its own form.** The section is above the Radar group, whose panels have forms of their own, so it
 cannot be inside `#configForm`. It posts to `/config/processing/save` with its own Save and apply
 button, which stays disabled until a field in the section changes (or after a rejected save, whose
 values are not what is saved). The route redirects to `/config?saved=1`, so the usual auto-apply
@@ -724,9 +731,9 @@ together. Mode and SSH Access are on Radar Settings; the rest are Node Settings 
 | Node Claim | Node | `POST /set-up/claim` | The owner's one email: it claims the node and is how we reach them. |
 | How We Reach You | Node | `POST /set-up/contact` | Optional name and phone. No email, see [One email](#one-email). |
 | Network | Node | (page script) | Status, scan, manual entry, connect. |
-| SSH Access | Other | `POST /ssh-keys`, `/ssh-keys/delete` | Form posts that redirect back to `/config`. |
-| Setup Wizard | Other | link to `/set-up` | |
-| Tutorial | Other | link to `/tutorial` | Runs the guided tutorial alone. See [tutorial.md](tutorial.md). |
+| SSH Access | Access | `POST /ssh-keys`, `/ssh-keys/delete` | Form posts that redirect back to `/config`. |
+| Setup Wizard | Setup | link to `/set-up` | |
+| Tutorial | Setup | link to `/tutorial` | Runs the guided tutorial alone. See [tutorial.md](tutorial.md). |
 | Cloud Services | Support | (page script) | Disabling also switches off Remote Support. |
 | Remote Support | Support | `/remote-access/toggle`, `/remote-access/shell` | Two independent toggles. |
 
@@ -757,14 +764,22 @@ running config read. A plain save left the second on the old name until the next
 which is on the other tab. Apply does both:
 
 1. Validates the name.
-2. Works out whether the running config would name the receiver differently
-   (`_receiver_name_change`). Only a node with retina-node installed and a complete location has
-   a receiver to name; any other node just saves the label.
-3. If an apply is needed, refuses before writing anything, on the same two checks
-   `/config/apply` makes: `device_state.is_any_update_in_progress()` and `ApplyService.check()`.
-   A refusal leaves the old name everywhere and says why.
-4. Saves the label, writes `location.rx.name` to `user.yml` through `compute_user_overrides`
-   (nothing else in `user.yml` changes), and calls `ApplyService.request()` once.
+2. Works out whether the radar config has to change (`_renamed_user_config`): when either the
+   running config or `user.yml` names the receiver differently. `user.yml` counts because it can
+   hold an earlier rename whose restart failed, which the next merge would bring back. Only a node
+   with retina-node installed and a complete location has a receiver to name; any other node just
+   saves the label.
+3. If it does, refuses before writing anything, on the same two checks `/config/apply` makes:
+   `device_state.is_any_update_in_progress()` and `ApplyService.check()`. A refusal leaves the old
+   name everywhere and says why.
+4. Writes `location.rx.name` to `user.yml`, saves the label, and calls `ApplyService.request()`
+   once. `user.yml` goes first, so if it cannot be written nothing has changed; if the label then
+   cannot be saved, `user.yml` is put back.
+
+Only that one key in `user.yml` changes. The location is not rebuilt from the running config, as
+`/config/save` does with the posted form, because `user.yml` may hold a tower that is saved but not
+merged yet (its apply failed or is still waiting). Rebuilding would drop that tower and keep its
+frequency.
 
 The page then polls `/config/apply/status` and keeps the button off until the apply ends, so a
 second press cannot queue a second restart. The row's help text says the radar restarts for about

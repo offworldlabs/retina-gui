@@ -2511,7 +2511,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                 errorEl.style.display = '';
                 errorEl.innerHTML = '<span style="color:var(--ink-2);">'
                     + CAL.escapeHtml(status.error || 'Tuning did not complete.')
-                    + ' You can run this again later from Configuration.</span>';
+                    + ' You can run this again later from the Radar tab.</span>';
             }
             errorEl.innerHTML += CAL.updateWarning(status);
             if (errorEl.innerHTML) errorEl.style.display = '';

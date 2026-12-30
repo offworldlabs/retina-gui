@@ -233,6 +233,71 @@ def test_a_name_the_radar_already_has_restarts_nothing(app_client, user_config_f
     assert _yaml(user_config_file) == before
 
 
+def test_a_rename_keeps_a_tower_that_is_saved_but_not_applied(app_client, user_config_file, apply_service):
+    """user.yml is ahead of the running config when an apply failed or waits."""
+    import yaml
+    saved = _yaml(user_config_file)
+    saved.setdefault("location", {})["tx"] = {"latitude": 10.0, "longitude": 20.0, "altitude": 100, "name": "KTST-TV"}
+    saved.setdefault("capture", {})["fc"] = 98100000
+    with open(user_config_file, "w") as f:
+        yaml.safe_dump(saved, f)
+
+    app_client.post("/node-name/apply", data={"name": "Sample Rooftop"})
+
+    after = _yaml(user_config_file)
+    assert after["location"]["rx"].pop("name") == "Sample Rooftop"
+    saved["location"].get("rx", {}).pop("name", None)
+    assert after == saved
+
+
+def test_renaming_back_after_a_failed_restart_corrects_user_yml(app_client, user_config_file, apply_service):
+    """The running config still has the old name, but the next merge would not."""
+    import app as app_module
+    running = app_module.config_mgr.load_merged_config()["location"]["rx"]["name"]
+    app_client.post("/node-name/apply", data={"name": "Sample Rooftop"})
+
+    assert app_client.post("/node-name/apply", data={"name": running}).get_json()["applying"]
+    assert _yaml(user_config_file)["location"]["rx"]["name"] == running
+
+
+def test_an_unwritable_user_yml_changes_nothing_and_says_so(app_client, apply_service, monkeypatch):
+    import app as app_module
+
+    def refuse(_config):
+        raise OSError("read-only file system")
+    monkeypatch.setattr(app_module.config_mgr, "save_user_config", refuse)
+
+    response = app_client.post("/node-name/apply", data={"name": "Sample Rooftop"})
+
+    assert response.status_code == 500
+    assert "was not changed" in response.get_json()["error"]
+    assert app_module.node_name.get() == ""
+    apply_service.request.assert_not_called()
+
+
+def test_a_broken_user_yml_is_reported_and_left_alone(app_client, user_config_file, apply_service):
+    import app as app_module
+    with open(user_config_file, "w") as f:
+        f.write("location: [broken")
+
+    response = app_client.post("/node-name/apply", data={"name": "Sample Rooftop"})
+
+    assert response.status_code == 500 and response.get_json()["ok"] is False
+    assert app_module.node_name.get() == ""
+    with open(user_config_file) as f:
+        assert f.read() == "location: [broken"
+
+
+def test_a_label_that_cannot_be_saved_puts_user_yml_back(app_client, user_config_file, apply_service, monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(app_module.node_name, "set", lambda name: (False, "Could not save the name"))
+    before = _yaml(user_config_file)
+
+    assert app_client.post("/node-name/apply", data={"name": "Sample Rooftop"}).status_code == 400
+    assert _yaml(user_config_file) == before
+    apply_service.request.assert_not_called()
+
+
 def test_a_refused_apply_changes_nothing(app_client, user_config_file, apply_service):
     """Refused before the write: neither the name nor user.yml moves."""
     import app as app_module
