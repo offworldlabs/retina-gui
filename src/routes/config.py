@@ -1,5 +1,6 @@
 import time
 
+import yaml
 from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
 from pydantic import ValidationError
 
@@ -28,6 +29,9 @@ bp = Blueprint('config', __name__)
 # /config/apply/status because the tower and filter steps poll it; /node-name
 # because the naming step posts to it. See docs/features/setup-wizard.md#name-your-node
 _WIZARD_ALLOWED_PATHS = ('/config/apply/status', '/node-name')
+
+# Which of the two pages config.html renders. See docs/features/config-editor.md#two-pages
+RADAR_PAGE, NODE_PAGE = 'radar', 'node'
 
 
 @bp.before_request
@@ -86,8 +90,19 @@ def _remote_access_context():
 
 @bp.route("/config")
 def config_page():
-    """Configuration page with all settings."""
+    """Radar Settings: mode, tower, capture, ADS-B and SSH access.
+
+    The technical half of Configuration, and the page Apply changes returns to.
+    See docs/features/config-editor.md#two-pages.
+    """
     return _render_config_page()
+
+
+@bp.route("/config/node")
+def node_settings_page():
+    """Node Settings: identity, owner, network, setup and support access.
+    See docs/features/config-editor.md#two-pages."""
+    return _render_config_page(page=NODE_PAGE)
 
 
 def _processing_fields(config, processing_flat=None):
@@ -104,9 +119,10 @@ def _processing_fields(config, processing_flat=None):
     return schema_to_form_fields(ProcessingFormConfig, processing_flat)
 
 
-def _render_config_page(config_errors=None, processing_flat=None):
-    """The page from the merged config. A rejected Processing save passes its
-    errors and submitted values, so only that section shows the submission."""
+def _render_config_page(config_errors=None, processing_flat=None, page=RADAR_PAGE):
+    """One of the two pages from the merged config. A rejected Processing save
+    passes its errors and submitted values, so only that section shows the
+    submission; both forms are on the radar page, the default."""
     from app import DEV_MODE, config_mgr, device_state, node_name, ssh_keys
 
     config = config_mgr.load_merged_config()
@@ -125,6 +141,7 @@ def _render_config_page(config_errors=None, processing_flat=None):
     tar1090_fields = schema_to_form_fields(Tar1090Config, tar1090_values)
 
     return render_template("config.html",
+                           config_page=page,
                            retina_installed=retina_installed,
                            processing_fields=_processing_fields(config, processing_flat),
                            capture_fields=capture_fields,
@@ -194,6 +211,97 @@ def set_node_name():
     if not ok:
         return jsonify({"ok": False, "error": error}), 400
     return jsonify({"ok": True, "name": node_name.get()})
+
+
+def _renamed_user_config(name, user_config):
+    """`user_config` with the receiver renamed to `name`, or None when the
+    radar needs no change.
+
+    Changes location.rx.name and nothing else: user.yml can hold a tower that
+    is saved but not merged yet, so the location must not be rebuilt from the
+    running config. The name is compared with both files for the same reason.
+    See docs/features/config-editor.md#applying-a-rename.
+    """
+    from app import DEV_MODE, config_mgr, get_node_id
+
+    if not (config_mgr.is_retina_node_installed() or DEV_MODE):
+        return None
+    running = config_mgr.flatten_location_for_form(
+        config_mgr.load_merged_config().get('location', {}) or {})
+    positions = ('rx_latitude', 'rx_longitude', 'tx_latitude', 'tx_longitude')
+    if any(running.get(key) is None for key in positions):
+        return None
+
+    location = user_config.get('location') or {}
+    rx = location.get('rx') or {}
+    new_name = receiver_name(name, get_node_id())
+    if str(running.get('rx_name')) == new_name and str(rx.get('name', new_name)) == new_name:
+        return None
+    return {**user_config, 'location': {**location, 'rx': {**rx, 'name': new_name}}}
+
+
+@bp.route("/node-name/apply", methods=["POST"])
+def apply_node_name():
+    """Rename this node everywhere: the label, and the radar config's rx.name.
+
+    The Node tab's Apply. Saves the name as /node-name does and, when the
+    radar config names the receiver differently, writes it there and starts
+    one apply, so the stack restarts once. Refuses before writing anything.
+    The wizard keeps /node-name: its tower step writes the name itself.
+    See docs/features/config-editor.md#applying-a-rename.
+    """
+    from app import DEV_MODE, app, apply_service, config_mgr, device_state, node_name
+
+    name = (request.form.get("name", "") or "").strip()
+    ok, error = node_name.validate(name)
+    if not ok:
+        return jsonify({"ok": False, "error": error}), 400
+
+    try:
+        user_config = config_mgr.load_user_config()
+        renamed = _renamed_user_config(name, user_config)
+    except (OSError, yaml.YAMLError) as e:
+        app.logger.error(f"Rename: could not read the radar configuration: {e}")
+        return jsonify({"ok": False, "error": "Could not read the radar configuration, "
+                                              "so the name was not changed."}), 500
+
+    if renamed is not None:
+        # The same two checks /config/apply makes, before any write.
+        # See docs/features/config-editor.md#guards
+        in_progress, reason = device_state.is_any_update_in_progress()
+        if in_progress and not DEV_MODE:
+            return jsonify({"ok": False,
+                            "error": f"{reason}. Apply the name once it finishes."}), 409
+        allowed, reason = apply_service.check()
+        if not allowed:
+            return jsonify({"ok": False, "error": reason}), 409
+        # Before the label, so a failed write leaves the old name everywhere.
+        try:
+            config_mgr.save_user_config(renamed)
+        except OSError as e:
+            app.logger.error(f"Rename: could not write the receiver name to user.yml: {e}")
+            return jsonify({"ok": False, "error": "Could not save the radar configuration, "
+                                                  "so the name was not changed."}), 500
+
+    ok, error = node_name.set(name)
+    if not ok:
+        if renamed is not None:
+            try:
+                config_mgr.save_user_config(user_config)
+            except OSError as e:
+                app.logger.error(f"Rename: could not put user.yml back: {e}")
+        return jsonify({"ok": False, "error": error}), 400
+    if renamed is None:
+        return jsonify({"ok": True, "name": node_name.get(), "applying": False})
+
+    try:
+        status = apply_service.request()
+    except ConfigChangeRefused as refused:
+        # Checked a moment ago, so this is a race with a calibration starting.
+        # The name is in user.yml and goes out with the next apply.
+        return jsonify({"ok": True, "name": node_name.get(), "applying": False,
+                        "pending": refused.reason})
+    return jsonify({"ok": True, "name": node_name.get(), "applying": True, "status": status})
 
 
 # One YAML value (host,port,protocol): complete, or empty with adsblol_fallback
@@ -320,6 +428,7 @@ def save_config():
     if all_errors:
         from app import DEV_MODE, device_state, ssh_keys
         return render_template("config.html",
+                               config_page=RADAR_PAGE,
                                retina_installed=config_mgr.is_retina_node_installed() or DEV_MODE or request.args.get('demo') == '1',
                                processing_fields=_processing_fields(config_mgr.load_merged_config()),
                                capture_fields=schema_to_form_fields(CaptureFormConfig, capture_flat),
@@ -401,7 +510,7 @@ def _processing_errors(values):
 def save_processing():
     """Save the Processing section to user.yml on its own, then apply.
 
-    Its own form, because the section sits above the Node group, outside the
+    Its own form, because the section sits above the Radar group, outside the
     form Apply changes submits. See docs/features/config-editor.md#processing-section.
     Not found outside developer mode, so the server refuses it as well as the
     page hiding it.

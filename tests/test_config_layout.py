@@ -1,11 +1,12 @@
-"""Tests for how the Configuration page is laid out.
+"""Tests for how the two Configuration pages are laid out.
 
-The page is grouped around how an owner thinks about the node. These hold the
-order, and the property the grouping must not break: every radar field is
-inside the form Apply changes submits, and nothing else is, apart from the
-Processing section's, which are inside a form of their own. That section and
-its Testing group exist only in developer mode, so the layout is checked in
-both modes. See docs/features/config-editor.md#page-layout.
+Node Settings (/config/node) and Radar Settings (/config) are grouped around
+how an owner thinks about the node. These hold which sections each page has
+and their order, and the property the grouping must not break: every radar
+field is inside the form Apply changes submits, and nothing else is, apart
+from the Processing section's, which are inside a form of their own. That
+section and its Testing group exist only in developer mode, so the layout is
+checked in both modes. See docs/features/config-editor.md#page-layout.
 """
 
 import os
@@ -13,19 +14,26 @@ import re
 
 import pytest
 
-# The side nav, as (group, [(section id, label), ...]).
-LAYOUT = [
-    ("Node", [("identifiers", "Identifiers"), ("mode", "Mode"), ("claim", "Node Claim"),
+# Each page's side nav, as (group, [(section id, label), ...]).
+NODE_URL, RADAR_URL = "/config/node", "/config"
+NODE_LAYOUT = [
+    ("Node", [("identifiers", "Identifiers"), ("claim", "Node Claim"),
               ("contact", "How We Reach You"), ("network", "Network")]),
-    ("Radar", [("cached-towers", "Cached Towers"), ("tower", "Tower"), ("capture", "Capture")]),
-    ("ADS-B", [("truth", "ADS-B Truth"), ("tar1090", "tar1090")]),
-    ("Other", [("ssh", "SSH Access"), ("wizard", "Setup Wizard"), ("tutorial", "Tutorial")]),
+    ("Setup", [("wizard", "Setup Wizard"), ("tutorial", "Tutorial")]),
     ("Support", [("cloud", "Cloud Services"), ("remote", "Remote Support")]),
 ]
-# The groups Apply changes saves: their sections are the form's, in this order.
-FORM_GROUPS = ("Radar", "ADS-B")
-# Developer mode adds one group, first. See docs/features/config-editor.md#developer-mode
-DEVELOPER_LAYOUT = [("Testing", [("processing", "Processing")])] + LAYOUT
+RADAR_LAYOUT = [
+    ("Radar", [("mode", "Mode"), ("cached-towers", "Cached Towers"), ("tower", "Tower"),
+               ("capture", "Capture")]),
+    ("ADS-B", [("truth", "ADS-B Truth"), ("tar1090", "tar1090")]),
+    ("Access", [("ssh", "SSH Access")]),
+]
+# The sections Apply changes saves, in this order. Mode is in the Radar group
+# but outside the form: it is staged by its own control.
+FORM_SECTIONS = ["cached-towers", "tower", "capture", "truth", "tar1090"]
+# Developer mode adds one group, first, to the radar page only.
+# See docs/features/config-editor.md#developer-mode
+DEVELOPER_RADAR_LAYOUT = [("Testing", [("processing", "Processing")])] + RADAR_LAYOUT
 
 
 def section_ids(layout):
@@ -56,16 +64,34 @@ def telemetry(monkeypatch):
 
 @pytest.fixture
 def page(app_client, telemetry):
-    return app_client.get("/config").data.decode()
+    """The radar page."""
+    return app_client.get(RADAR_URL).data.decode()
+
+
+@pytest.fixture
+def node_page(app_client, telemetry):
+    return app_client.get(NODE_URL).data.decode()
 
 
 @pytest.fixture(params=["customer", "developer"])
-def laid_out(request, app_client, telemetry, temp_dir):
-    """The page and the layout it must have, with developer mode off and on."""
+def radar_laid_out(request, app_client, telemetry, temp_dir):
+    """The radar page and the layout it must have, with developer mode off and on."""
     if request.param == "developer":
         open(os.path.join(temp_dir, "developer-mode"), "w").close()
-        return app_client.get("/config").data.decode(), DEVELOPER_LAYOUT
-    return app_client.get("/config").data.decode(), LAYOUT
+        return app_client.get(RADAR_URL).data.decode(), DEVELOPER_RADAR_LAYOUT
+    return app_client.get(RADAR_URL).data.decode(), RADAR_LAYOUT
+
+
+@pytest.fixture(params=["node-customer", "node-developer", "radar-customer", "radar-developer"])
+def laid_out(request, app_client, telemetry, temp_dir):
+    """Each page and the layout it must have, with developer mode off and on."""
+    which, mode = request.param.split("-")
+    if mode == "developer":
+        open(os.path.join(temp_dir, "developer-mode"), "w").close()
+    if which == "node":
+        return app_client.get(NODE_URL).data.decode(), NODE_LAYOUT
+    return (app_client.get(RADAR_URL).data.decode(),
+            DEVELOPER_RADAR_LAYOUT if mode == "developer" else RADAR_LAYOUT)
 
 
 def section(body, section_id):
@@ -127,7 +153,7 @@ def test_each_section_is_headed_with_its_side_nav_label(laid_out):
 
 def test_the_scrollspy_knows_every_section_in_page_order(laid_out):
     page, layout = laid_out
-    listed = re.search(r"var sectionIds = \[(.*?)\];", page, re.S).group(1)
+    listed = re.search(r"var sectionIds = (\[.*?\]);", page, re.S).group(1)
     assert re.findall(r"'([^']+)'", listed) == section_ids(layout)
 
 
@@ -145,17 +171,39 @@ def processing_form_markup(page):
     return page.split('<form action="/config/processing/save"')[1].split("</form>")[0]
 
 
-def test_the_form_wraps_the_radar_and_ads_b_groups_and_nothing_else(laid_out):
-    page, _ = laid_out
-    expected = [section_id for group, sections in LAYOUT if group in FORM_GROUPS
-                for section_id, _ in sections]
-    assert re.findall(r'<section id="([^"]+)"', form_markup(page)) == expected
+def test_the_form_wraps_the_tower_capture_and_ads_b_sections_and_nothing_else(radar_laid_out):
+    page, _ = radar_laid_out
+    assert re.findall(r'<section id="([^"]+)"', form_markup(page)) == FORM_SECTIONS
 
 
-def test_the_form_posts_every_radar_field_on_the_page(laid_out):
+def test_no_section_is_on_both_pages_and_none_is_lost(app_client, telemetry):
+    """The split moved sections; it must not have dropped or doubled one."""
+    node = re.findall(r'<section id="([^"]+)"', app_client.get(NODE_URL).data.decode())
+    radar = re.findall(r'<section id="([^"]+)"', app_client.get(RADAR_URL).data.decode())
+    assert node == section_ids(NODE_LAYOUT) and radar == section_ids(RADAR_LAYOUT)
+    assert not set(node) & set(radar)
+
+
+def test_the_node_page_posts_no_radar_field_and_has_no_apply_bar(node_page):
+    """Radar fields live on the radar page alone, with the form that saves them."""
+    assert '<form action="/config/save"' not in node_page
+    assert 'id="applyBtn"' not in node_page
+    main = node_page.split("<main>")[1].split("</main>")[0]
+    assert not [f for f in named_fields(main) if "." in field_name(f)]
+
+
+def test_each_page_is_one_tab_and_marks_its_own_as_active(app_client, telemetry):
+    for url, tab, heading in ((NODE_URL, "Node", "Node Settings"), (RADAR_URL, "Radar", "Radar Settings")):
+        body = app_client.get(url).data.decode()
+        subnav = body.split('<div class="subnav">')[1].split("</div>")[0]
+        assert re.findall(r'<a class="nav-tab active"[^>]*>([^<]+)</a>', subnav) == [tab]
+        assert f"<h1>{heading}" in body
+
+
+def test_the_form_posts_every_radar_field_on_the_page(radar_laid_out):
     """A radar field outside the form is silently left out of the POST, which
     the server reads as that setting having been cleared."""
-    page, _ = laid_out
+    page, _ = radar_laid_out
     main = page.split("<main>")[1].split("</main>")[0]
     main = main.replace(processing_form_markup(page), "")
     radar = {field_name(f) for f in named_fields(main) if "." in field_name(f)}
@@ -181,10 +229,10 @@ def test_the_processing_form_posts_every_processing_field_and_only_those(app_cli
     assert "<form" not in processing_form_markup(page)
 
 
-def test_the_form_holds_no_nested_form(laid_out):
+def test_the_form_holds_no_nested_form(radar_laid_out):
     """A nested <form> is dropped by the parser, so the fields after it would
     post on their own and Apply changes would save a subset of the page."""
-    page, _ = laid_out
+    page, _ = radar_laid_out
     assert "<form" not in form_markup(page)
 
 
@@ -275,7 +323,7 @@ def test_the_tower_section_shows_the_node_s_name_and_cannot_change_it(app_client
     tower = section(app_client.get("/config").data.decode(), "tower")
     assert re.search(r'id="rxNameDisplay">\s*Sample Rooftop\s*<', tower)
     assert '<input type="text" name="location.rx_name"' not in tower
-    assert 'href="#identifiers"' in tower
+    assert 'href="/config/node#identifiers"' in tower
 
 
 def test_the_tower_section_does_not_post_the_receiver_name(app_client, telemetry, named):
@@ -352,8 +400,8 @@ def test_a_posted_receiver_name_is_ignored(app_client, user_config_file, named):
 # ── Identifiers ────────────────────────────────────────────────
 
 
-def test_identifiers_shows_the_name_the_address_and_the_local_id(page):
-    identifiers = section(page, "identifiers")
+def test_identifiers_shows_the_name_the_address_and_the_local_id(node_page):
+    identifiers = section(node_page, "identifiers")
     assert 'id="nodeNameInput"' in identifiers
     assert "http://ret7a000001.local" in identifiers
     assert re.search(r'id="nodeLocalId">\s*ret7a000001\s*<', identifiers)
@@ -362,7 +410,7 @@ def test_identifiers_shows_the_name_the_address_and_the_local_id(page):
 def test_identifiers_shows_the_server_id_once_the_node_has_one(app_client, telemetry):
     telemetry({"state": "streaming", "detail": None, "node_ref": "ndexample0000001",
                "node_id": "ret7a000001", "stale": False, "last_report": None, "claim": None})
-    identifiers = section(app_client.get("/config").data.decode(), "identifiers")
+    identifiers = section(app_client.get(NODE_URL).data.decode(), "identifiers")
     assert re.search(r'id="nodeServerId">\s*ndexample0000001\s*<', identifiers)
 
 
@@ -373,6 +421,34 @@ def test_identifiers_shows_the_server_id_once_the_node_has_one(app_client, telem
 ])
 def test_identifiers_says_so_when_there_is_no_server_id(app_client, telemetry, status):
     telemetry(status)
-    identifiers = section(app_client.get("/config").data.decode(), "identifiers")
+    identifiers = section(app_client.get(NODE_URL).data.decode(), "identifiers")
     assert "Not assigned yet" in identifiers
     assert "None" not in identifiers.split('id="nodeServerId"')[1].split("</div>")[0]
+
+
+# ---------------------------------------------------------------------------
+# Wording an owner reads elsewhere
+# ---------------------------------------------------------------------------
+
+def _owner_text(path):
+    """A template or script with its comments taken out."""
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    text = re.sub(r"\{#.*?#\}", "", text, flags=re.S)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    return "\n".join(line for line in text.splitlines() if not line.strip().startswith(("//", "*", "/*")))
+
+
+def test_nothing_an_owner_reads_still_sends_them_to_the_configuration_page():
+    """There is no tab of that name now: the wizard and the tutorial's
+    description name the Node or Radar tab, and Views instead of Home."""
+    root = os.path.join(os.path.dirname(__file__), "..")
+    setup_dir = os.path.join(root, "templates", "setup")
+    paths = [os.path.join(setup_dir, name) for name in sorted(os.listdir(setup_dir))]
+    paths += [os.path.join(root, "templates", "config.html"), os.path.join(root, "static", "setup.js"),
+              os.path.join(root, "templates", "login.html")]
+    for path in paths:
+        text = _owner_text(path)
+        assert "Configuration page" not in text, path
+        assert "from Configuration" not in text and "under Configuration" not in text, path
+        assert "Home and" not in text, path
