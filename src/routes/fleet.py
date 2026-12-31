@@ -1,14 +1,14 @@
 """Fleet data for the banner, the Summary page, and the endpoint peers probe.
 
-Each banner tab is an absolute link to that node's own ret<node_id>.local, so
-nothing here decides what the shared owl.local shows. The Summary page reuses
-the mDNS browse and /healthz probe data and fetches nothing new.
+Each banner tab is an absolute link to that node's own address, so nothing here
+decides what the shared owl.local shows. The Summary page reuses the mDNS browse
+and /healthz probe data and fetches nothing new.
 See docs/features/fleet-and-naming.md.
 """
 
 from urllib.parse import quote, urlsplit
 
-from flask import Blueprint, jsonify, render_template
+from flask import Blueprint, has_request_context, jsonify, render_template, request
 
 from mdns_peers import sort_key
 from node_platform import host_only, is_desktop
@@ -44,6 +44,13 @@ PRIMER_URL = ""
 # The network's dashboard and map, one site. Also the setup wizard's claim
 # step, which says where a claimed node appears, and _fleet_bar.html's button.
 DASHBOARD_URL = "https://app.retina.fm"
+
+
+# The dashboard's map of the whole network, opened on the continental United States with the
+# dashboard's default layers. The fragment is the dashboard's own (retina-server), not ours:
+# position, zoom and layer letters. The Home page's Fleet Map card.
+# See docs/architecture.md#home-page.
+FLEET_MAP_URL = f"{DASHBOARD_URL}/map#lat=39.2663&lon=-95.3613&z=4&layers=ltsdu"
 
 
 def node_dashboard_url(node_ref):
@@ -88,10 +95,19 @@ HEALTHY_STATE = "streaming"
 
 
 def node_url(peer):
-    """Where to send a browser for this node: its own mDNS name, not its address.
+    """Where to send a browser for this node: its own name, not its address.
 
-    See docs/features/fleet-and-naming.md#node-addresses.
+    The mDNS name, or the tunnel name when this page was reached over the
+    tunnel. See docs/features/fleet-and-naming.md#node-addresses.
     """
+    # From services, not app: some tests stand a mock in for the app module.
+    from remote_access import tunnel_url
+    from services import REMOTE_ACCESS_DOMAIN
+
+    host = request.host if has_request_context() else ""
+    remote = tunnel_url(host, peer["node_id"], REMOTE_ACCESS_DOMAIN)
+    if remote:
+        return remote
     return f"http://{peer['hostname'] or peer['node_id'] + '.local'}/"
 
 
@@ -163,6 +179,42 @@ def telemetry_payload():
         "state": status["state"],
         "stale": status["stale"],
     }
+
+
+def tower_payload():
+    """The tower this node is configured for, as {"fc": Hz, "name"}, or None
+    with no receiver location set (its fc is then only the shipped default).
+
+    user.yml first: a tower just saved is not in config.yml until the merge
+    has run. Local file reads only, like telemetry_payload.
+    See docs/features/fleet-and-naming.md#the-healthz-endpoint.
+    """
+    from app import app, config_mgr
+
+    configs = []
+    for load in (config_mgr.load_user_config, config_mgr.load_merged_config):
+        try:
+            configs.append(load())
+        except Exception as e:
+            app.logger.warning(f"/healthz could not read a config file: {e}")
+
+    def setting(*path):
+        for value in configs:
+            for key in path:
+                value = value.get(key) if isinstance(value, dict) else None
+            if value is not None:
+                return value
+        return None
+
+    if (setting("location", "rx", "latitude") is None
+            or setting("location", "rx", "longitude") is None):
+        return None
+    try:
+        fc = int(setting("capture", "fc"))
+    except (TypeError, ValueError):
+        return None
+    name = setting("location", "tx", "name")
+    return {"fc": fc, "name": str(name) if name else None}
 
 
 def _in_words(state):
@@ -268,4 +320,5 @@ def healthz():
         "ok": True,
         "node_id": read_node_id(),
         "telemetry": telemetry_payload(),
+        "tower": tower_payload(),
     })

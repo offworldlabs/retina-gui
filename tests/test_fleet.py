@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from routes.fleet import RESOURCES, banner_nodes, node_url, peer_view
 
@@ -197,7 +198,8 @@ def test_the_child_row_is_present_on_a_node_page(app_client, fleet):
     fleet(node(SELF, is_self=True))
     body = app_client.get("/").data.decode()
     assert 'class="subnav"' in body
-    assert ">Home</a>" in body and ">Config</a>" in body
+    assert ">Views</a>" in body
+    assert ">Node</a>" in body and ">Radar</a>" in body
 
 
 def test_the_child_row_is_absent_on_summary(app_client, fleet):
@@ -253,7 +255,7 @@ def test_every_host_serves_the_same_home_page(app_client, fleet, host):
     fleet(node(SELF, is_self=True), node(OTHER, "192.168.1.58"))
     response = app_client.get("/", headers={"Host": host})
     assert response.status_code == 200
-    assert "<h1>Home</h1>" in response.data.decode()
+    assert "<h1>Views</h1>" in response.data.decode()
 
 
 def test_one_node_no_longer_redirects(app_client, fleet):
@@ -293,6 +295,49 @@ def test_the_url_falls_back_to_the_node_id_without_a_hostname():
     peer = node(OTHER)
     peer["hostname"] = ""
     assert node_url(peer) == f"http://{OTHER}.local/"
+
+
+# ── Links follow the way the page was reached ──────────────────
+
+@pytest.mark.parametrize("path", ["/", "/summary", "/config"])
+@pytest.mark.parametrize("host,url", [
+    (f"{SELF}.retnode.com", "https://{}.retnode.com/"),
+    # A hand-built name: classify_host calls it LAN, but .local is still no use.
+    (f"{SELF}-ui.retnode.com", "https://{}.retnode.com/"),
+    (f"{SELF}.local", "http://{}.local/"),
+    ("owl.local", "http://{}.local/"),
+    ("192.0.2.5", "http://{}.local/"),
+    ("localhost:8080", "http://{}.local/"),
+    ("notretnode.com", "http://{}.local/"),
+])
+def test_node_links_work_from_where_the_page_was_opened(
+        app_client, fleet, monkeypatch, host, url, path):
+    import app as app_module
+    monkeypatch.setattr(app_module.access_identity, "identity",
+                        lambda _: "engineer@example.com")
+    fleet(node(SELF, is_self=True), node(OTHER, "192.0.2.58"))
+    response = app_client.get(path, base_url=f"http://{host}")
+    assert response.status_code == 200
+    tabs = tab_strip(response.data.decode())[1:]
+    for tab, node_id in zip(tabs, (SELF, OTHER), strict=True):
+        assert f'href="{url.format(node_id)}"' in tab
+
+
+def test_summary_cards_link_over_the_tunnel_too(app_client, fleet):
+    fleet(node(SELF, is_self=True), node(OTHER, "192.0.2.58"))
+    body = app_client.get(
+        "/summary", base_url=f"http://{SELF}-ui.retnode.com").data.decode()
+    grid = body.split('<div class="node-grid">')[1]
+    assert f'href="https://{OTHER}.retnode.com/"' in grid
+    assert ".local/" not in grid
+
+
+@pytest.mark.parametrize("node_id", ["Unknown", "", "example.com/x"])
+def test_an_id_with_no_tunnel_name_keeps_its_lan_link(app_client, node_id):
+    import app as app_module
+    with app_module.app.test_request_context(
+            "/", base_url=f"https://{SELF}.retnode.com"):
+        assert node_url(node(node_id)) == f"http://{node_id}.local/"
 
 
 def test_healthz_answers_with_this_node_s_id(app_client):
@@ -499,6 +544,54 @@ def test_healthz_says_null_when_telemetry_is_absent(app_client, telemetry):
     telemetry(None)
     assert app_client.get("/healthz").get_json()["telemetry"] is None
 
+
+
+def edit_yaml(path, mutate):
+    with open(path) as f:
+        config = yaml.safe_load(f)
+    mutate(config)
+    with open(path, "w") as f:
+        yaml.safe_dump(config, f)
+
+
+def test_healthz_carries_this_nodes_tower(app_client, config_files):
+    """How another node's Auto-Calibrate learns which tower is taken."""
+    _, merged_path = config_files
+    edit_yaml(merged_path, lambda c: c["capture"].update(fc=527000000))
+    user_path, _ = config_files
+    edit_yaml(user_path, lambda c: c["location"]["tx"].update(name="KTST-TV"))
+    assert app_client.get("/healthz").get_json()["tower"] == {
+        "fc": 527000000, "name": "KTST-TV"}
+
+
+def test_healthz_reports_a_just_saved_tower_before_the_merge(app_client, config_files):
+    user_path, _ = config_files
+
+    def save(config):
+        config["capture"] = {"fc": 527000000}
+        config["location"]["tx"]["name"] = "KNEW-TV"
+    edit_yaml(user_path, save)
+    assert app_client.get("/healthz").get_json()["tower"] == {
+        "fc": 527000000, "name": "KNEW-TV"}
+
+
+def test_healthz_reports_no_tower_without_a_location(app_client, config_files):
+    """The shipped default fc would otherwise look like a tower in use.
+    user.yml starts as a copy of the defaults, so its location is null."""
+    for path in config_files:
+        edit_yaml(path, lambda c: c["location"].update(
+            rx={"latitude": None, "longitude": None}))
+    assert app_client.get("/healthz").get_json()["tower"] is None
+
+
+def test_healthz_survives_a_broken_user_config(app_client, config_files):
+    """Falls back to config.yml: a 500 here would lose the telemetry too."""
+    user_path, _ = config_files
+    with open(user_path, "w") as f:
+        f.write("capture: [unclosed")
+    response = app_client.get("/healthz")
+    assert response.status_code == 200
+    assert response.get_json()["tower"]["fc"] == 503000000
 
 
 def test_a_card_with_nothing_to_say_has_no_divider(app_client, fleet, telemetry):

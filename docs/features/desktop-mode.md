@@ -110,10 +110,10 @@ node"}`.
 
 | Feature | What is hidden | Route response |
 | --- | --- | --- |
-| SDRconnect | The Mode button and its description on Config, the SDRconnect section on Home, every `systemctl stop sdrconnect.service` | `GET /api/sdrconnect/ready` 404. `POST /api/mode` with `{"mode": "sdrconnect"}` 409, before anything is written or locked. |
-| Wi-Fi setup | The Network section on Config and its side-nav link | `/network/*` 404 |
+| SDRconnect | The Mode button and its description on Radar Settings, the SDRconnect section on Home, every `systemctl stop sdrconnect.service` | `GET /api/sdrconnect/ready` 404. `POST /api/mode` with `{"mode": "sdrconnect"}` 409, before anything is written or locked. |
+| Wi-Fi setup | The Network section on Node Settings and its side-nav link | `/network/*` 404 |
 | The fleet view | The fleet bar (the setup wizard's too), the Summary page, the mDNS peer browser (never started) | `GET /summary` and `GET /api/fleet/peers` 404 |
-| Node naming | The Name field under Identifiers. The friendly name only labels mDNS fleet tabs. | `POST /node-name` 404 |
+| Node naming | The Name field under Identifiers. The friendly name only labels mDNS fleet tabs. | `POST /node-name` and `POST /node-name/apply` 404 |
 | SSH keys | The SSH Access section | `POST /ssh-keys` and `POST /ssh-keys/delete` 404 |
 | Remote access controls | The Remote Support section, and the support switches on the wizard's contact step | `POST /remote-access/password`, `/generate`, `/shell` and `/toggle` 404. `/login` and `/logout` stay. |
 | Mender cloud services and OS updates | The Cloud Services section, the owl-os version in the footer | `/mender/cloud-services` (GET and POST) and `/mender/check-os` 404 |

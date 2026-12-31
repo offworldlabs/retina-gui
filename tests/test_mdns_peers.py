@@ -6,6 +6,11 @@ starting them would mean a subprocess and real network traffic, which the
 block_network fixture in conftest rightly refuses.
 """
 
+import threading
+import time
+
+import pytest
+
 import mdns_peers
 from mdns_peers import PeerDirectory, parse_line, parse_txt
 
@@ -345,3 +350,113 @@ def test_a_node_with_no_usable_address_is_probed_by_name(monkeypatch):
 
     assert probed == ["ret1.local"]
     assert d.count() == 1
+
+
+# ── Asking peers on demand ─────────────────────────────────────
+
+
+def test_asking_prefers_a_fresh_answer_over_the_last_one(monkeypatch):
+    answer = {"tower": {"fc": 503000000}}
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: (True, answer)))
+    d = directory()
+    d._apply(resolve("ret1", "192.0.2.10"))
+    d._probe_once()
+
+    answer = {"tower": {"fc": 527000000}}
+    asked = d.ask_peers()
+    assert [(p["node_id"], p["healthz"], p["answered"]) for p in asked] == [
+        ("ret1", answer, True)]
+
+
+def test_a_silent_peer_keeps_its_last_answer_even_once_hidden(monkeypatch):
+    """A frozen node, or one whose web service stopped: still advertised, so
+    hidden from the fleet bar but not removed."""
+    body = {"tower": {"fc": 503000000}}
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: (True, body)))
+    d = directory()
+    d._apply(resolve("ret1", "192.0.2.10"))
+    d._probe_once()
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: (False, None)))
+    for _ in range(mdns_peers.FAILURES_BEFORE_GONE):
+        d._probe_once()
+
+    assert d.peers() == []
+    [peer] = d.ask_peers()
+    assert peer["healthz"] == body and peer["answered"] is False
+
+
+def removed_peer(monkeypatch, body):
+    """A directory whose one peer answered, then announced it was leaving, as
+    a clean reboot does."""
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: (True, body)))
+    d = directory()
+    d._apply(resolve("ret1", "192.0.2.10"))
+    d._probe_once()
+    d._apply({"event": "remove", "interface": "eth0", "protocol": "IPv4",
+              "name": "ret1"})
+    assert d.peers() == []
+    return d
+
+
+def test_a_removed_peer_keeps_its_last_answer(monkeypatch):
+    body = {"tower": {"fc": 503000000}}
+    d = removed_peer(monkeypatch, body)
+    [peer] = d.ask_peers()
+    assert peer["healthz"] == body and peer["answered"] is False
+
+
+def test_a_removed_peer_is_forgotten_in_time(monkeypatch):
+    d = removed_peer(monkeypatch, {"tower": {"fc": 503000000}})
+    monkeypatch.setattr(mdns_peers, "REMEMBER_REMOVED_SECONDS", -1)
+    assert d.ask_peers() == []
+
+
+def test_a_peer_back_from_a_reboot_keeps_its_answer_until_its_gui_is_up(monkeypatch):
+    body = {"tower": {"fc": 503000000}}
+    d = removed_peer(monkeypatch, body)
+    d._apply(resolve("ret1", "192.0.2.10"))
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: (False, None)))
+    [peer] = d.ask_peers()
+    assert peer["healthz"] == body and peer["answered"] is False
+    # Only for ask_peers: the Summary card must not show it.
+    assert d.peers()[0]["healthz"] is None
+
+    moved = {"tower": {"fc": 527000000}}
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: (True, moved)))
+    [peer] = d.ask_peers()
+    assert peer["healthz"] == moved and peer["answered"] is True
+
+
+def test_asking_gives_up_on_a_peer_that_hangs(monkeypatch):
+    release = threading.Event()
+
+    def probe(address):
+        if address == "192.0.2.10":
+            release.wait(5)
+        return True, {"address": address}
+    monkeypatch.setattr(PeerDirectory, "_probe_peer", staticmethod(probe))
+    monkeypatch.setattr(mdns_peers, "PROBE_TIMEOUT_SECONDS", 0.2)
+    d = directory()
+    d._apply(resolve("ret1", "192.0.2.10"))
+    d._apply(resolve("ret2", "192.0.2.11"))
+    try:
+        started = time.monotonic()
+        asked = d.ask_peers()
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()
+    assert [p["answered"] for p in asked] == [False, True]
+
+
+def test_this_node_is_not_asked(monkeypatch):
+    monkeypatch.setattr(PeerDirectory, "_probe_peer",
+                        staticmethod(lambda a: pytest.fail("asked itself")))
+    d = PeerDirectory(lambda: "ret1")
+    d._apply(resolve("ret1", "192.0.2.10"))
+    assert d.ask_peers() == []

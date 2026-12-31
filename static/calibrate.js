@@ -95,6 +95,50 @@ window.RetinaCalibrate = (function() {
         return lead + lines.join('');
     }
 
+    // Why a node stayed on a tower another node uses (tower_check.kept.reason).
+    var KEPT_BECAUSE = {
+        all_in_use: 'every other suitable tower is in use too',
+        none_found: 'no other suitable tower is known for this node',
+        lookup_failed: 'the search for other towers failed'
+    };
+
+    // Which towers a full run left out because another node uses them, and
+    // which nodes could not be asked, as HTML lines, or '' for nothing to say.
+    // See docs/features/auto-calibrate.md#towers-in-use-by-other-nodes.
+    function towerNotes(status) {
+        var check = status.tower_check;
+        if (!check) return '';
+        function named(tower) {
+            return tower.name ? escapeHtml(tower.name) + ' (' + mhz(tower.fc) + ')'
+                              : mhz(tower.fc);
+        }
+        function nodes(tower) { return escapeHtml(tower.nodes.join(', ')); }
+
+        var lines = check.skipped.map(function(tower) {
+            return 'Skipped ' + named(tower)
+                + (tower.current ? ', the tower this node was on' : '')
+                + ': used by ' + nodes(tower) + '.';
+        });
+        if (check.kept) {
+            lines.push(named(check.kept) + ' is also used by ' + nodes(check.kept)
+                + ', but ' + (KEPT_BECAUSE[check.kept.reason] || KEPT_BECAUSE.none_found)
+                + ', so this node stays on it.');
+        }
+        check.unchecked.forEach(function(peer) {
+            var node = escapeHtml(peer.node);
+            if (peer.reason === 'last_known') {
+                lines.push(node + ' did not answer, so its last known tower, '
+                    + named(peer.tower) + ', was treated as in use.');
+            } else if (peer.reason === 'no_answer') {
+                lines.push('Couldn\'t check ' + node + ': it did not answer.');
+            } else {
+                lines.push('Couldn\'t check ' + node + ': it did not say which tower '
+                    + 'it uses, probably because it runs an older version.');
+            }
+        });
+        return lines.map(function(line) { return '<div>' + line + '</div>'; }).join('');
+    }
+
     // What a quick run's soak proved, in one sentence, or '' if it never
     // soaked. A quick run only tries the current tower, so history[0].
     function soakSummary(status) {
@@ -198,6 +242,7 @@ window.RetinaCalibrate = (function() {
         OUTCOME_TEXT: OUTCOME_TEXT,
         QUICK_RUN: QUICK_RUN,
         soakSummary: soakSummary,
+        towerNotes: towerNotes,
         mhz: mhz,
         fmtSeconds: fmtSeconds,
         escapeHtml: escapeHtml,

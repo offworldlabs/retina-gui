@@ -6,7 +6,7 @@ Every owl node on a LAN finds the others over mDNS (DNS-SD), and every page reti
 
 | File | Role |
 | --- | --- |
-| [mdns_peers.py](../../src/mdns_peers.py) | `PeerDirectory`: runs `avahi-browse`, parses its output, probes each peer's `/healthz`, and holds the live peer list. Also `sort_key`, the fleet order. |
+| [mdns_peers.py](../../src/mdns_peers.py) | `PeerDirectory`: runs `avahi-browse`, parses its output, probes each peer's `/healthz` (on a timer, and on demand through `ask_peers`), and holds the live peer list. Also `sort_key`, the fleet order. |
 | [routes/fleet.py](../../src/routes/fleet.py) | `/summary`, `/api/fleet/peers` and `/healthz`. Builds the banner tabs (`banner_nodes`) and Summary cards (`card_view`, `telemetry_view`). |
 | [node_name.py](../../src/node_name.py) | `NodeName`: reads, validates and writes the friendly name, then asks owl-os to re-advertise it. |
 | [templates/_fleet_bar.html](../../templates/_fleet_bar.html) | The `fleet_bar` macro: brand block, Summary tab, one tab per node, the outbound link. |
@@ -22,12 +22,20 @@ Each node has two mDNS names:
 
 | Name | Owner | Use |
 | --- | --- | --- |
-| `ret<node_id>.local` | This node only | Stable for the life of the board (the node_id is derived from the board serial). The address to bookmark, and what every fleet tab links to. |
+| `ret<node_id>.local` | This node only | Stable for the life of the board (the node_id is derived from the board serial). The address to bookmark, and what every fleet tab links to on the LAN. |
 | `owl.local` | Shared by every node | A convenient way in. Whichever node replies first answers it, so it may reach any of them. |
 
-Nothing in retina-gui decides what `owl.local` shows. The node that answers serves its own pages exactly as it would under its own name (the Home route is host-agnostic). The only cost of the shared alias is that the URL is ambiguous until you click a tab, which is why every tab is an absolute link to a `ret<node_id>.local` name, including the tab for the current node. Clicking any tab lands on a concrete node address rather than on `owl.local`.
+Nothing in retina-gui decides what `owl.local` shows. The node that answers serves its own pages exactly as it would under its own name (the Home route is host-agnostic). The only cost of the shared alias is that the URL is ambiguous until you click a tab, which is why every tab is an absolute link to a node's own name, including the tab for the current node. Clicking any tab lands on a concrete node address rather than on `owl.local`.
 
 `node_url` builds that link from the peer's advertised hostname, falling back to `<node_id>.local`. The name is used rather than the address because it is stable, it is what the operator should learn to use, and any client that resolved `owl.local` to get here can necessarily resolve a `ret*.local` name too, since both are plain mDNS.
+
+### Links over the tunnel
+
+mDNS names mean nothing to a browser that arrived over the Cloudflare tunnel, so on a page opened under `REMOTE_ACCESS_DOMAIN` `node_url` returns `https://ret<node_id>.<REMOTE_ACCESS_DOMAIN>/` instead (`tunnel_url` in `remote_access.py`). The Host header of the request decides, so the same node draws `.local` links for a LAN visitor and tunnel links for a remote one.
+
+- **Any name under the domain counts**, not only this node's own. `classify_host` deliberately treats hand-built names on the domain as LAN (see [remote-access.md](remote-access.md#why-only-this-nodes-own-hostname)), but a browser on one still cannot resolve `.local`. This only picks a link and has no effect on who is let in.
+- **A `node_id` that is not `ret` plus eight hex digits keeps its LAN link**, because node-infra provisions no tunnel name for it. The id of a peer comes from its mDNS advertisement, so it is not put into a hostname unchecked.
+- **A tunnel link is not a promise that the peer answers.** A peer with support access off or no tunnel token has nothing serving that name, and nodes do not tell each other which state they are in. Each node also has its own Cloudflare Access application, so following a tab may ask for a sign-in.
 
 ## Peer discovery
 
@@ -92,6 +100,22 @@ Rules in `_probe_once` and `_probe_peer`:
 
 The probe runs every 20 seconds whether or not anyone has a page open, which is why the Summary page costs nothing extra: it reads the body that used to be thrown away.
 
+### Asking peers on demand
+
+`ask_peers` requests `/healthz` from every other known node at once and returns each one's answer. A full Auto-Calibrate
+uses it to learn [which towers are taken](auto-calibrate.md#towers-in-use-by-other-nodes), where a probe up to 20 seconds
+old could miss a tower just saved. It waits `PROBE_TIMEOUT_SECONDS` in total, not per node, and that also bounds a slow
+`.local` lookup, which the request's own timeout does not cover. A node that gives no usable answer comes back with its
+last good payload and `answered: false`. It does not change what the prober knows.
+
+Two kinds of node that `peers()` does not list are included, because each still has its tower:
+
+- **A silent node** (frozen, unplugged, or with its web service stopped) is still in the directory, only hidden.
+- **A node that left** has been deleted from the directory: a clean reboot announces the removal. Its last answer is kept
+  for `REMEMBER_REMOVED_SECONDS` (one hour), for `ask_peers` only. It is not probed while it is gone. When it is advertised
+  again its last answer stands in until its GUI replies. This is in memory, so a GUI restart forgets it, and a node taken
+  away for good holds its tower for up to an hour.
+
 ## Fleet order
 
 `sort_key` orders the fleet by `node_id` alone, and every place that lists nodes (`PeerDirectory.peers`, `discovered_nodes`) sorts with it. The point is that every node agrees. Each node draws the banner for itself, so an order that depends on where you are standing gives the operator a different row of tabs on every box. That is what happened while each node sorted itself to the front, and it makes a tab move under the cursor as you click through the fleet.
@@ -114,7 +138,7 @@ Display rules:
 | Node tabs | One per entry in `nodes`, in fleet order. Each shows the antenna icon used on node cards and the "listening on" row, so it reads as a node rather than another section of the page. |
 | Tab label | The friendly name, or the node_id when unnamed (`peer_view`). |
 | Tab tooltip | The node_id, plus the IPv4 address when known. |
-| Tab link | The node's absolute `http://ret<node_id>.local/` URL (see [Node addresses](#node-addresses)). |
+| Tab link | The node's absolute URL: `http://ret<node_id>.local/`, or its tunnel name on a page opened over the tunnel (see [Node addresses](#node-addresses)). |
 | Active tab | This node's tab, unless the Summary tab is active. The page is always served by the node you are looking at, so there is nothing to track: the macro compares against the `node_id` passed in. |
 | Outbound link | Network Map and Dashboard (`app.retina.fm`). It leaves the app, so it carries the outbound arrow. |
 | `data-tutorial` | Every tab carries `data-tutorial="fleet-tabs"`, and this node's tab also `fleet-this-tab`, which are what the guided tutorial lights up. On the tabs rather than the row so the row's markup is unchanged. See [tutorial.md](tutorial.md#targets). |
@@ -160,11 +184,13 @@ Each resource card shows its host underneath the name. `_resource` derives the h
 
 ## The healthz endpoint
 
-`/healthz` is what other nodes probe. It returns `{"ok": true, "node_id": ..., "telemetry": ...}`.
+`/healthz` is what other nodes probe. It returns `{"ok": true, "node_id": ..., "telemetry": ..., "tower": ...}`.
 
 It is deliberately trivial and dependency-free. It answers "is there a retina-gui serving on this address", which is the only question a peer needs to ask, not whether the radar is healthy (that is what the node's own page is for). Anything heavier would make a busy node look absent to its peers.
 
 `telemetry` rides along because this probe is the only regular contact between nodes, and a card on another node's Summary page has no other way to learn an identifier that lives on this node's disk. It stays within the same rule: `telemetry_payload` does local file reads only, nothing over a socket. A blah2 call here to report the radar would break the rule, which is why the radar is not included.
+
+`tower` is `{"fc": <Hz>, "name": ...}`, the tower this node is configured for, so that another node's Auto-Calibrate can [leave it out](auto-calibrate.md#towers-in-use-by-other-nodes). `tower_payload` reads `user.yml` before `config.yml`, because a tower just saved is not in `config.yml` until the merge has run. It is null when no receiver location is set: the frequency is then only the shipped default and would look like a real choice. Nodes on older versions leave the field out, which is not the same as null.
 
 `/summary`, `/api/fleet/*` and `/healthz` are exempt from the calibration redirect in `app.py`, so a calibrating node still looks present to its peers.
 

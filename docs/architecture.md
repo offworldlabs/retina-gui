@@ -552,7 +552,14 @@ redirects to `/set-up` while the setup wizard is in progress. Otherwise it shows
   with a file we do not own. See [device-state-and-telemetry.md](features/device-state-and-telemetry.md).
 - Service cards (Passive Radar, ADS-B Map, Tracker, Controller), or the spectrum
   iframe or SDRconnect panel in those modes (see [sdr-mode.md](features/sdr-mode.md)).
-  Controller is last because it is the way into every view the other cards do not cover. The
+  Controller is the last of the node's own cards because it is the way into every view the other
+  cards do not cover. After it comes **Fleet Map**, which leaves the node: it opens the
+  dashboard's map of the whole network in a new tab, on the continental United States
+  (`FLEET_MAP_URL` in `routes/fleet.py`, built on the same `DASHBOARD_URL` as the banner's
+  button). It shows whether or not the radar is deployed, and not in the spectrum or SDRconnect
+  modes, which have no cards. The Tracker, ADS-B Map and Fleet Map cards carry the amber Beta chip.
+  For the ADS-B Map and the Fleet Map the chip is on the card only, because the pages they open are
+  not this app's. The
   Tracker card reads "Live & 4hr Track Data": the 4 hours is the sidecar's limit; see
   [tracker.md](features/tracker.md#view-window).
 
@@ -613,7 +620,7 @@ and the Units toggle. See [Shared controls](features/tracker.md#shared-controls)
 
 `/summary` ([routes/fleet.py](../src/routes/fleet.py),
 [templates/summary.html](../templates/summary.html)) is fleet scope, not node scope, so it
-blanks the node sub-nav: Home and Config would be about whichever node served the page. It has:
+blanks the node sub-nav: Views, Node and Radar would be about whichever node served the page. It has:
 
 - **Nodes on this network**: one card per discovered node. The whole card is the link, like a
   banner tab. The node ID is always on the card because it is what support asks for; with no
@@ -701,7 +708,7 @@ in `routes/fleet.py` is set.
 
 [base.html](../templates/base.html) has two navigation rows: the fleet bar (which node, or the
 fleet-wide Summary) and a sub-nav (which page of that node). The sub-nav is blanked by pages not
-scoped to one node (Summary) and by the setup wizard, where Home and Config are unreachable until
+scoped to one node (Summary) and by the setup wizard, where Home and the two settings pages are unreachable until
 setup finishes. The footer shows the node ID and versions, and a Sign out button only on the
 owner pathway; the LAN has no session to end.
 
@@ -710,7 +717,7 @@ comments explain individual rules in place.
 
 When `tutorial` is set, `base.html` also loads `tutorial.css`, the tour payload and
 `tutorial.js`, which draws the guided tutorial over the page. Elements on the Summary, Home and
-Configuration pages, in the fleet bar and on the sub-nav's Config link carry `data-tutorial` attributes naming what the tour
+Configuration pages, in the fleet bar and on the sub-nav's Node and Radar tabs carry `data-tutorial` attributes naming what the tour
 points at; they have no other effect. See [tutorial.md](features/tutorial.md#targets).
 
 The EULA and the Privacy Policy are PDFs under `static/legal/`, served by `/eula` and
