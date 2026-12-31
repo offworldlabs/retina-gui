@@ -1764,6 +1764,25 @@ class TestPreflight:
         assert status["history"] == []
         assert "Restart the radar services and try again" in status["error"]
 
+    def test_a_slow_radio_gets_the_longer_wait(self, fast_preflight):
+        # Slow for the first retune and its retry only, to keep the run short.
+        class SlowRadio(FakeBlah2Client):
+            asked_at = 0
+
+            def retune(self, *tuning):
+                self.asked_at = time.monotonic()
+                return super().retune(*tuning)
+
+            def get_retune_status(self):
+                if self.generation <= 2 and time.monotonic() - self.asked_at < 0.15:
+                    return {}
+                return super().get_retune_status()
+
+        cal = make_calibrator(SlowRadio(), FakeRetinaTrackerClient(), ack_timeout_seconds=1.0)
+        status = run_to_completion(cal, [TOWER], dwell=0.05)
+
+        assert status["history"], status["error"]
+
     def test_cancel_after_a_recovery_does_not_restore_the_wedging_tuning(
             self, fast_preflight):
         # The original tuning is what the radio was stuck on. Putting a

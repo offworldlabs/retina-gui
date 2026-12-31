@@ -13,7 +13,7 @@ from config_schema import (
     ContactFormConfig,
 )
 from node_name import MAX_LENGTH as NAME_MAX_LENGTH
-from node_platform import is_desktop
+from node_platform import host_only, is_desktop
 
 bp = Blueprint('setup', __name__)
 
@@ -227,6 +227,7 @@ def contact():
 
 
 @bp.route("/set-up/claim", methods=["POST"])
+@host_only("Claiming by email")
 def claim():
     """Ask for a claim link to be sent to an address, or clear the address.
 

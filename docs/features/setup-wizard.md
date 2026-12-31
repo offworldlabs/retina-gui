@@ -23,6 +23,7 @@ re-consent path, and most steps then become informational.
 | [templates/setup/_calibrate.html](../../templates/setup/_calibrate.html) | Optimise reception step: the filters, then Auto-Calibrate |
 | [templates/setup/_name.html](../../templates/setup/_name.html) | Name your node step |
 | [templates/setup/_claim.html](../../templates/setup/_claim.html) | Node claim step |
+| [templates/setup/_link.html](../../templates/setup/_link.html) | Link step, in place of the claim step on a desktop node |
 | [templates/setup/_complete.html](../../templates/setup/_complete.html) | Final step |
 | [static/setup.js](../../static/setup.js) | `initSetupWizard`: step engine, enter/leave hooks for every step, tower presentation helpers |
 | [static/calibrate.js](../../static/calibrate.js) | `window.RetinaCalibrate`, shared with the Configuration page, used by the calibrate step |
@@ -50,7 +51,8 @@ the `[data-step]` elements in document order, so reordering the includes reorder
 | 9 | `account` | Your email | Yes | Claim record, or nothing on Skip |
 | 10 | `complete` | You're all set | n/a | Completion flag; the receiver name; forces radar mode |
 
-A desktop node's page leaves out the System and Name panels, so its wizard has 8 steps. See
+A desktop node's page leaves out the System and Name panels, so its wizard has 8 steps, and its
+`account` step links the computer instead of asking for an email. See
 [desktop-mode.md](desktop-mode.md#setup-wizard).
 
 The order is deliberate. The owner answers about themselves first (agreements, contact,
@@ -218,8 +220,8 @@ first). **Cloud Services** has the
 third checkbox, "Enable cloud services and data publication", with the publication disclosure
 under it. Continue is enabled only when all three are ticked. On Continue the page posts
 `/set-up/consent`, then `/mender/cloud-services` with `enabled: true`, then advances. On failure
-the button is restored. A desktop node keeps all three boxes (the third is also the consent to
-publish data) but does not post to `/mender/cloud-services`, which is not available there.
+the button is restored. A desktop node has its own third box, consent record and consent version,
+and does not post to `/mender/cloud-services`. See [desktop-mode.md](desktop-mode.md#setup-wizard).
 
 - One consent record covers both documents. `save_telemetry_consent` writes the shape the wire
   expects (`licence`, `remote_management`, `publication`), and `TELEMETRY_CONSENT_VERSION` names
@@ -339,6 +341,9 @@ the Resources card and the fleet bar's button) and says that the node will appea
 the account for the address typed, so the owner knows which account and which site the link
 binds the node to before sending it. An owned node's "release it from your dashboard" links
 there too.
+
+A desktop node asks for no email: this step links the computer with a code instead, and its
+contact step does not mention one (see [desktop-mode.md](desktop-mode.md#linking-to-an-account)).
 
 - Posts to `/set-up/claim`, the same route as the Node Claim section on the Configuration page.
 - The box is prefilled with the stored claim address. Nothing is sent until the button is pressed.

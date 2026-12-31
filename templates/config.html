@@ -121,7 +121,7 @@
         {%- else %}
         <h3>Node</h3>
         <a href="#identifiers">Identifiers</a>
-        <a href="#claim">Node Claim</a>
+        {% if not desktop_mode %}<a href="#claim">Node Claim</a>{% endif %}
         <a href="#contact">How We Reach You</a>
         {% if not desktop_mode %}<a href="#network" data-tutorial="cfg-network-nav">Network</a>{% endif %}
         <h3>Setup</h3>
@@ -326,7 +326,7 @@
                            See docs/features/config-editor.md#receiver-name #}
                         <div class="label-col"><label>Name</label><span class="help">This node's name.{% if not desktop_mode %} Change it under <a href="/config/node#identifiers">Identifiers</a> on the Node tab.{% endif %}</span></div>
                         <div>
-                            <div class="cfg-readonly" id="rxNameDisplay">{{ node_name or node_id }}</div>
+                            <div class="cfg-readonly" id="rxNameDisplay">{{ node_name or ('This computer' if desktop_mode and node_id == 'Not linked yet' else node_id) }}</div>
                             {% if rx_name_err %}<div style="color:var(--danger);font-size:12px;margin-top:4px;">{{ rx_name_err }}</div>{% endif %}
                         </div>
                     </div>
@@ -624,7 +624,7 @@
         <section id="identifiers" class="cfg-section">
             <div class="cfg-section-head">
                 <h2>Identifiers</h2>
-                <span class="desc">What this node is called, the address that always reaches it, and the two IDs it is known by.</span>
+                <span class="desc">{% if desktop_mode %}The two IDs this node is known by.{% else %}What this node is called, the address that always reaches it, and the two IDs it is known by.{% endif %}</span>
             </div>
             <div class="cfg-body">
                 {% if not desktop_mode %}<div class="cfg-row">
@@ -648,7 +648,7 @@
                         <div id="nodeNameStatus" style="font-size:12px;margin-top:6px;"></div>
                     </div>
                 </div>{% endif %}
-                <div class="cfg-row">
+                {% if not desktop_mode %}<div class="cfg-row">
                     <div class="label-col">
                         <label>Address</label>
                         <span class="help">
@@ -660,18 +660,18 @@
                     <div>
                         <div class="cfg-readonly mono">http://{{ node_id }}.local</div>
                     </div>
-                </div>
+                </div>{% endif %}
                 <div class="cfg-row">
                     <div class="label-col">
-                        <label>Node local identifier</label>
+                        <label>{% if desktop_mode %}Node ID{% else %}Node local identifier{% endif %}</label>
                         <span class="help">
-                            Identifies this node on your own network. It comes from the
+                            {% if desktop_mode %}The ID this node got when you linked this computer. It stays the same after a restart or an update.{% else %}Identifies this node on your own network. It comes from the
                             hardware and never changes: it is the name in the address
-                            above, and what the node is listed by until you name it.
+                            above, and what the node is listed by until you name it.{% endif %}
                         </span>
                     </div>
                     <div>
-                        <div class="cfg-readonly mono" id="nodeLocalId">{{ node_id }}</div>
+                        <div class="cfg-readonly mono" id="nodeLocalId">{{ node_id }}</div>{% if desktop_mode and node_id == 'Not linked yet' %}<a href="/link" style="display:inline-block;margin-top:6px;font-size:12.5px;color:var(--accent);">Link this computer</a>{% endif %}
                     </div>
                 </div>
                 <div class="cfg-row">
@@ -689,7 +689,7 @@
                         {% if server_node_ref %}
                         <div class="cfg-readonly mono" id="nodeServerId">{{ server_node_ref }}</div>
                         {% else %}
-                        <div class="cfg-readonly" id="nodeServerId" style="color:var(--ink-3);">Not assigned yet. One is assigned once this node registers.</div>
+                        <div class="cfg-readonly" id="nodeServerId" style="color:var(--ink-3);">Not assigned yet. One is assigned once {% if desktop_mode %}this computer is linked{% else %}this node registers{% endif %}.</div>
                         {% endif %}
                     </div>
                 </div>
@@ -700,7 +700,7 @@
            The owner's one email: it is mailed a link that binds the node to
            its account, and it is how we contact them. One button, every
            press asks for a link. See docs/features/config-editor.md#one-email #}
-        <section id="claim" class="cfg-section">
+        {% if not desktop_mode %}<section id="claim" class="cfg-section">
             <div class="cfg-section-head">
                 <h2>Node Claim</h2>
                 <span class="desc">Your email. It links this node to your account, and it is how we reach you.</span>
@@ -787,7 +787,7 @@
                     </div>
                 </div>
             </div>
-        </section>
+        </section>{% endif %}
 
         {# ── How we reach you ── #}
         {# Optional throughout; empty means the node never calls the contact
@@ -801,7 +801,7 @@
             <div class="cfg-body">
                 <p style="font-size:13px;color:var(--ink-2);margin:0 0 16px;max-width:70ch;">
                     If we can see a problem with your node and you cannot, we email the address
-                    under Node Claim above. These details tell us who to ask for and give us a
+                    {% if desktop_mode %}of the retina.fm account this computer is linked to{% else %}under Node Claim above{% endif %}. These details tell us who to ask for and give us a
                     number for when email cannot reach you. Every box is optional.
                 </p>
 

@@ -126,7 +126,10 @@ STEPS = (
           "Listening on names the broadcast tower this node is tuned to, and "
           "Telemetry shows whether it is streaming and the identifier you use to "
           "find its data.",
-          ["home-system"]),
+          ["home-system"],
+          desktop_body="Listening on names the broadcast tower this node is tuned to, "
+          "and the card below it shows whether this computer is linked to your "
+          "retina.fm account."),
     # Passive Radar takes three steps on one picture, each pointing at dots in it.
     _step(HOME, "Passive Radar: detections",
           "Opens the live radar display, where each white dot is an object your "

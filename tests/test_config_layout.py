@@ -516,5 +516,5 @@ def test_a_desktop_node_hides_the_host_only_settings(app_client, telemetry, monk
                           'owl-os <span class="mono">', 'data-mode="sdrconnect"'):
             assert host_only not in body, host_only
     assert 'data-mode="radar"' in radar and 'data-mode="spectrum"' in radar
-    assert 'id="identifiers"' in node and 'id="claim"' in node
+    assert 'id="identifiers"' in node and 'id="claim"' not in node
     assert "RETINA Node Setup" in setup

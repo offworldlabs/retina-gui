@@ -1,0 +1,120 @@
+{#- A desktop node's home card: whether this computer is linked to a retina.fm
+   account, and the way to link it. A node still to be set up shows the setup
+   banner instead, unless it has been linked before. A service that stopped on a
+   linked computer is left to the Telemetry card below. #}
+{%- set view = telemetry|link_view %}
+{%- set account = telemetry|linked_account %}
+{%- set was_linked = view in ('linked', 'link_again', 'other_computer') %}
+{%- set stopped_while_linked = view == 'not_running' and telemetry and telemetry.link and telemetry.link.state == 'linked' %}
+{%- if (was_linked or not setup_needed) and not stopped_while_linked %}
+{%- set failed = view in ('server_off', 'no_machine_id', 'desktop_limit', 'config') %}
+{#- A pill only where it says more than the title. #}
+{%- set pill, dot = none, none %}
+{%- if view in ('starting', 'waiting') %}
+    {%- set pill, dot = 'Waiting', 'var(--warn)' %}
+{%- elif view == 'approved' %}
+    {%- set pill, dot = 'Registering', 'var(--warn)' %}
+{%- elif view == 'not_running' %}
+    {%- set pill, dot = 'Not running', 'var(--danger)' %}
+{%- endif %}
+<section class="telemetry-section" id="linkCard" data-tutorial="home-system">
+        <div class="section-head"><h2>Your retina.fm account</h2></div>
+        <div class="svc-card">
+            <div class="svc-head">
+                <div class="svc-icon">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/>
+                        <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>
+                    </svg>
+                </div>
+                <div class="svc-name">
+                    {%- if view == 'linked' %}This computer is linked
+                    {%- elif view == 'link_again' %}This computer isn't linked any more
+                    {%- elif view in ('starting', 'waiting') %}This computer isn't linked yet
+                    {%- elif view == 'approved' %}Confirmed on the website
+                    {%- elif view == 'checking' %}Checking whether this computer is linked
+                    {%- elif view == 'not_running' %}We can't tell whether this computer is linked
+                    {%- else %}This computer isn't linked
+                    {%- endif -%}
+                </div>
+                {%- if pill %}
+                <span class="ds-pill" style="flex-shrink:0;white-space:nowrap;">
+                    <span class="ds-pill-dot" style="background:{{ dot }};"></span>
+                    {{ pill }}
+                </span>
+                {%- endif %}
+            </div>
+
+            {%- if view == 'linked' %}
+            {%- if telemetry.node_id %}
+            <div class="svc-desc" style="font-weight:600;color:var(--ink);font-family:var(--font-mono);">{{ telemetry.node_id }}</div>
+            {%- endif %}
+            {%- if account %}
+            <div class="svc-desc" style="overflow-wrap:anywhere;">Linked to <strong style="color:var(--ink);">{{ account }}</strong></div>
+            {%- endif %}
+            <div class="svc-desc">Data from a new desktop is checked before it counts on the network. Your account on retina.fm shows where this node stands.</div>
+            {%- elif view == 'link_again' %}
+            <div class="svc-desc">The node was unlinked, another computer took its place, or a copy of it ran on another computer. Nothing is sent to retina.fm until you link this computer again.</div>
+            {%- elif view == 'other_computer' %}
+            <div class="svc-desc">This folder was set up on another computer, and that computer keeps its node. Nothing is sent from here until you link this computer.</div>
+            {%- elif view == 'starting' %}
+            <div class="svc-desc">Getting a code.</div>
+            {%- elif view == 'waiting' %}
+            <div class="svc-desc">Your code is <span style="font-family:var(--font-mono);font-weight:600;color:var(--ink);white-space:nowrap;">{{ telemetry.link.user_code }}</span>. Confirm it on the website to finish.</div>
+            {%- elif view == 'approved' %}
+            <div class="svc-desc">{{ telemetry.detail or 'This computer is being registered. It gets its node ID in a moment.' }}</div>
+            {%- elif view == 'not_running' %}
+            <div class="svc-desc">The part of the node that talks to retina.fm isn't running. It starts with the node. If this stays for more than a minute, restart the node in the RETINA Node app.</div>
+            {%- elif failed %}
+            <div class="svc-desc">Linking didn't go through. The radar keeps working on this computer and nothing is sent.</div>
+            {%- elif view != 'checking' %}
+            <div class="svc-desc">The radar works on this computer. Nothing is sent to retina.fm until you link it to your account.</div>
+            {%- endif %}
+
+            {%- if view not in ('linked', 'checking', 'not_running') %}
+            <a class="ds-btn {{ 'ghost' if view == 'approved' else 'accent' }}" href="/link" style="align-self:flex-start;">
+                {%- if view in ('starting', 'waiting') %}Continue
+                {%- elif view == 'approved' %}See the details
+                {%- elif view == 'link_again' %}Link again
+                {%- elif failed %}See why
+                {%- else %}Link this computer
+                {%- endif -%}
+            </a>
+            {%- endif %}
+        </div>
+    </section>
+
+    {%- if view in ('starting', 'waiting', 'approved', 'checking', 'not_running') or (view == 'linked' and not account) %}
+    <script>
+    // The card is drawn once, so reload when the link moves on. The first
+    // answer is what the page was drawn from. A card that polls has no
+    // address, so one in any answer is news.
+    (function () {
+        var first = null, busy = false;
+        function check() {
+            if (busy || document.hidden) return;
+            busy = true;
+            fetch('/link/status')
+                .then(function (r) {
+                    if (!r.ok) throw new Error(r.status);
+                    return r.json();
+                })
+                .then(function (d) {
+                    var now = JSON.stringify([d.link && d.link.state, d.node_id, d.telemetry]);
+                    if (first === null && !d.account) {
+                        first = now;
+                    } else if (d.account || now !== first) {
+                        clearInterval(timer);
+                        window.location.reload();
+                    }
+                })
+                .catch(function () {})
+                .then(function () { busy = false; });
+        }
+        var timer = setInterval(check, 3000);
+        check();
+    })();
+    </script>
+    {%- endif %}
+
+    {% endif %}

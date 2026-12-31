@@ -2,6 +2,8 @@
 
 import re
 
+import pytest
+
 
 def card_names(body):
     services = body.split('<div class="svc-grid">')[-1].split("</section>")[0]
@@ -21,6 +23,53 @@ def test_the_tracker_card_says_how_much_it_keeps(app_client):
     body = app_client.get("/?demo=1").data.decode()
     tracker = body.split('<div class="svc-name">Tracker</div>')[1].split("</a>")[0]
     assert "Live &amp; 4hr Track Data" in tracker
+
+
+# ── A desktop node's account card ──────────────────────────────
+
+
+@pytest.fixture
+def desktop(monkeypatch):
+    monkeypatch.setenv("RETINA_PLATFORM", "desktop")
+
+
+def linking(state, node_id=None):
+    return {**status(None, state="unlinked"), "node_id": node_id, "link": {"state": state}}
+
+
+def account_card(body):
+    return body.partition('id="linkCard"')[2].partition("</section>")[0]
+
+
+def test_a_desktop_set_up_without_a_link_offers_one(app_client, desktop, monkeypatch):
+    app_client.post("/set-up/save-step", json={"step": "complete"})
+    body = home(app_client, monkeypatch, linking("unlinked"))
+    assert "This computer isn't linked" in account_card(body)
+    assert 'href="/link"' in account_card(body)
+    assert "Node identifier" not in body
+
+
+def test_a_desktop_that_lost_its_node_says_so_even_before_setup(app_client, desktop, monkeypatch):
+    assert "Link again" in account_card(home(app_client, monkeypatch, linking("link_again")))
+    other = account_card(home(app_client, monkeypatch, linking("other_computer")))
+    assert "set up on another computer" in other
+
+
+def test_a_linked_desktop_shows_its_node_id(app_client, desktop, monkeypatch):
+    body = home(app_client, monkeypatch, linking("linked", "dsk1a2b3c4d"))
+    assert "dsk1a2b3c4d" in account_card(body)
+    assert 'href="/link"' not in account_card(body)
+    assert "Node identifier" in body
+
+
+def test_a_linked_desktop_names_its_account(app_client, desktop, monkeypatch):
+    claim = {"state": "owned", "email": "someone@example.com", "undeliverable": False}
+    body = home(app_client, monkeypatch, {**linking("linked", "dsk1a2b3c4d"), "claim": claim})
+    assert "someone@example.com</strong>" in account_card(body)
+
+
+def test_a_pi_has_no_account_card(app_client, monkeypatch):
+    assert "linkCard" not in home(app_client, monkeypatch, linking("linked", "dsk1a2b3c4d"))
 
 
 # ── The node identifier card's dashboard link ──────────────────

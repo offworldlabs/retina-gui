@@ -34,7 +34,19 @@
                 </div>
             </div>
         </label>
+{% if desktop_mode %}
+        <div class="wiz-section-label" style="margin-top:8px;">Data publication</div>
 
+        {# A desktop node's own wording: it is what DESKTOP_CONSENT_VERSION
+           identifies, so changing it must bump that constant (device_state.py).
+           TELEMETRY_CONSENT_VERSION covers the Pi's box below. #}
+        <label class="step-check">
+            <input type="checkbox" id="cloudCheck">
+            <div>
+                <div class="step-check-text">Send and publish this radar's data</div>
+                <div class="step-check-help">Once this computer is linked, your radar detections are sent to Offworld Labs and published in a public archive, including the location of this receiver. Published data cannot be recalled once it has been copied.</div>
+            </div>
+        </label>{% else %}
         <div class="wiz-section-label" style="margin-top:8px;">Cloud Services</div>
 
         {# This wording is part of what TELEMETRY_CONSENT_VERSION identifies:
@@ -48,6 +60,6 @@
                 <div class="step-check-help">Required for automatic updates, including updates to this setup flow, and can be disabled later under Cloud Services on the Node tab. Your radar detections are sent to Offworld Labs and published in a public archive, including the location of this receiver. Published data cannot be recalled once it has been copied.</div>
             </div>
         </label>
-    </div>
+{% endif %}    </div>
 
 </div>

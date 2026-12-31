@@ -55,6 +55,9 @@ PREFLIGHT_APPLY_POLL_SECONDS = 1.0
 
 # Retune protocol timing.
 ACK_TIMEOUT_SECONDS = 2.0
+# On a Mac the SDRplay driver takes about 1.5 s to set each tuner's gain, and
+# blah2 gives a retune 8 s there. See docs/features/auto-calibrate.md#retune-protocol.
+DESKTOP_ACK_TIMEOUT_SECONDS = 10.0
 ACK_POLL_SECONDS = 0.2
 APPLY_RETRY_DELAY_SECONDS = 0.5
 RF_STATUS_TIMEOUT_SECONDS = 6.0
@@ -137,8 +140,10 @@ class Calibrator:
     """
 
     def __init__(self, blah2_client, retina_tracker_client,
-                 config_mgr=None, apply_service=None):
+                 config_mgr=None, apply_service=None, ack_timeout_seconds=None):
         self._client = blah2_client
+        # None means ACK_TIMEOUT_SECONDS.
+        self._ack_timeout_seconds = ack_timeout_seconds
         self._tracker_client = retina_tracker_client
         # Only used by _preflight's recovery branch. None (tests, dev mode)
         # means the probe still runs but there is no restart to attempt.
@@ -495,7 +500,7 @@ class Calibrator:
                 last_error = error
                 self._sleep(APPLY_RETRY_DELAY_SECONDS, ignore_cancel=ignore_cancel)
                 continue
-            deadline = time.monotonic() + ACK_TIMEOUT_SECONDS
+            deadline = time.monotonic() + (self._ack_timeout_seconds or ACK_TIMEOUT_SECONDS)
             while time.monotonic() < deadline:
                 self._check_cancel(ignore_cancel=ignore_cancel)
                 status = self._client.get_retune_status()

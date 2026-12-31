@@ -167,7 +167,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode, desktopMode) {
         towers: 'Choose a tower',
         calibrate: 'Optimise reception',
         name: 'Name your node',
-        account: 'Your email',
+        account: desktopMode ? 'Link this computer' : 'Your email',
         complete: 'You\'re all set'
     };
 
@@ -2788,6 +2788,15 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode, desktopMode) {
                 : 'Could not finish setup. Check this node’s connection.';
             retry.style.display = '';
         });
+    }
+
+    // A desktop node links to an account instead of giving an email: its step
+    // is the link panel, which runs while the step is shown.
+    // See docs/features/desktop-mode.md#linking-to-an-account
+    if (desktopMode) {
+        enterHooks.account = function() { window.RetinaLink.start(showSessionExpired); };
+        leaveHooks.account = function() { window.RetinaLink.stop(); };
+        document.getElementById('linkNextBtn').addEventListener('click', advance);
     }
 
     // ── Init ─────────────────────────────────────────────

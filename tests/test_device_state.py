@@ -564,6 +564,14 @@ class TestTelemetryConsent:
         assert consent["licence"]["accepted_at"] != "2020-01-01T00:00:00Z"
         assert consent["publication"]["accepted_at"] != "2020-01-01T00:00:00Z"
 
+    def test_a_desktop_node_records_only_what_its_step_asks(self, ds, monkeypatch):
+        """Nobody there accepts remote management, and the wording is its own."""
+        monkeypatch.setenv("RETINA_PLATFORM", "desktop")
+        ds.save_telemetry_consent()
+        consent = ds.get_telemetry_consent()
+        accepted = {"version": "2026-12-29-desktop", "accepted_at": consent["licence"]["accepted_at"]}
+        assert consent == {"licence": accepted, "publication": {**accepted, "choice": "public"}}
+
     def test_malformed_file_reads_as_no_consent(self, ds):
         """Fail closed, matching retina-telemetry's own posture: a record we
         cannot read is not a record."""

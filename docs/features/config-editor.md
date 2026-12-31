@@ -815,6 +815,10 @@ not registered yet and on one without the telemetry package, and the page then s
 assigned rather than leaving the row blank. This is the same value the Home page's Telemetry card
 shows.
 
+A desktop node shows neither the name nor the address, and its first identifier reads "Node ID":
+the one it got when it was linked, or "Not linked yet" with a link to `/link`. See
+[desktop-mode.md](desktop-mode.md#the-node-id-on-pages).
+
 ### Remote Support
 
 - `remote_host` is derived as `<node_id>.<REMOTE_ACCESS_DOMAIN>`, not reported, so the page can name
@@ -841,7 +845,9 @@ It has no email box. The owner's one email is Node Claim's (see [One email](#one
 section sits directly below Node Claim, in the Node group, rather than in Support beside Remote
 Support where it began. It is its own section because it is about a person rather than the radar,
 and because the `name`/`desc`/`help` classes it used inside Remote Support are only styled within a
-`toggle-row`, so it rendered as unstyled text there.
+`toggle-row`, so it rendered as unstyled text there. A desktop node has no Node Claim section, and
+the text here points to the email of the linked retina.fm account instead (see
+[desktop-mode.md](desktop-mode.md#linking-to-an-account)).
 
 `ContactFormConfig` is optional and nullable throughout, and empty is the steady state: a node with
 nothing to report never calls the contact endpoint. Nothing in it is verified, identifies anyone to
@@ -917,6 +923,8 @@ contact document, because the claim is the part that binds.
   be offering somebody else's node.
 - `unclaimed` with an address on file is what a declined or expired link leaves. Nothing more
   arrives unless the owner asks again.
+- A desktop node has no such section and `POST /set-up/claim` answers 404 there: it is linked to
+  an account with a code instead (see [desktop-mode.md](desktop-mode.md#linking-to-an-account)).
 
 ## See also
 

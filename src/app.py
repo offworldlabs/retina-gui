@@ -6,6 +6,8 @@ from flask import Flask, abort, g, jsonify, redirect, render_template, request, 
 from flask.sessions import SecureCookieSessionInterface
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
+from link_view import view_name
+from node_name import NOT_LINKED
 from node_platform import is_desktop
 
 # Configuration and shared services live in services.py because this module
@@ -256,7 +258,7 @@ if "pytest" not in sys.modules:
 
 
 def get_node_id():
-    """Get node_id from Mender device identity file."""
+    """The node id for a page to show. A desktop node has none until it is linked."""
     try:
         with open(NODE_ID_FILE) as f:
             node_id = f.read().strip()
@@ -266,7 +268,7 @@ def get_node_id():
         app.logger.debug(f"Node ID file not found: {NODE_ID_FILE}")
     except Exception as e:
         app.logger.warning(f"Could not read node_id from {NODE_ID_FILE}: {e}")
-    return 'Unknown'
+    return NOT_LINKED if is_desktop() else 'Unknown'
 
 
 # Inject common template variables (navbar, footer)
@@ -304,6 +306,7 @@ from routes.calibrate import bp as calibrate_bp
 from routes.config import bp as config_bp
 from routes.fleet import bp as fleet_bp
 from routes.home import bp as home_bp
+from routes.link import bp as link_bp
 from routes.mender_routes import bp as mender_bp
 from routes.network import bp as network_bp
 from routes.radar import bp as radar_bp
@@ -329,6 +332,8 @@ app.register_blueprint(tracker_legacy_bp)
 app.register_blueprint(fleet_bp)
 app.register_blueprint(remote_access_bp)
 app.register_blueprint(tutorial_bp)
+app.register_blueprint(link_bp)
+app.add_template_filter(view_name, 'link_view')
 
 
 # Reachable on the owner pathway without a session: the login page itself, the
@@ -414,6 +419,7 @@ _CALIBRATION_ALLOWED_PREFIXES = (
     '/config',        # the page, plus /config/apply/status and /config/rf-status
     '/calibrate',     # status, cancel, apply
     '/radar',         # read-only, and how an owner watches a run
+    '/link',          # the account link's page and the status it polls
     '/static',
     '/favicon',
     # Fleet scope. Peers probe /healthz, so redirecting it would make a

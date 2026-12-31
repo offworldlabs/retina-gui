@@ -1,0 +1,14 @@
+<!-- Link this computer step -->
+{# A desktop node's account step, in place of _claim.html: the owner confirms a
+   code on the website instead of giving an email. The key stays `account`, so
+   a saved step resumes. See docs/features/desktop-mode.md#linking-to-an-account #}
+<div data-step="account" class="step-panel" style="display:none;">
+    <div class="wiz-title-row">
+        <h1>Link this computer</h1>
+        <p>A node belongs to an account on retina.fm. That is where its data goes and where you look after it.</p>
+    </div>
+    <div class="step-stack">
+        {% with in_setup = true %}{% include "_link_panel.html" %}{% endwith %}
+        <p class="link-later" id="linkLater">You can do this later. The radar works here meanwhile, nothing is sent, and the home page offers it again.</p>
+    </div>
+</div>

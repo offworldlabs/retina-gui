@@ -2,6 +2,7 @@
 import importlib
 import json
 import os
+import re
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -1726,7 +1727,7 @@ def test_a_desktop_node_refuses_the_host_only_routes(app_client, tmp_path, monke
                                'GET /network/wifi/connect/status'], 'The fleet view': ['GET /summary', 'GET /api/fleet/peers'],
                'SSH keys': ['POST /ssh-keys', 'POST /ssh-keys/delete'], 'Remote access': [
                    'POST /remote-access/password', 'POST /remote-access/generate', 'POST /remote-access/shell',
-                   'POST /remote-access/toggle']}
+                   'POST /remote-access/toggle'], 'Claiming by email': ['POST /set-up/claim']}
     # A tunnel token on disk, so a Pi's config page would ask systemd about cloudflared.
     token = tmp_path / 'tunnel-token'
     token.write_text('0123456789abcdef' * 4)
@@ -1780,3 +1781,13 @@ def test_a_desktop_node_starts_without_touching_the_host(app_client, temp_dir, t
     assert [argv for argv in argvs if argv[0] in ('systemctl', 'pkill')] == []
     assert ['docker', 'compose', '-p', 'retina-node', 'stop', 'retina-spectrum'] in argvs
     assert not os.path.exists(os.path.join(temp_dir, 'remote-access-enabled'))
+
+
+def test_a_desktop_node_without_an_id_speaks_only_of_linking(app_client_no_node_id, monkeypatch):
+    monkeypatch.setenv('RETINA_PLATFORM', 'desktop')
+    for path in ('/', '/config', '/set-up'):
+        page = app_client_no_node_id.get(path).data.decode()
+        shown = re.sub(r'<!--.*?-->|<script.*?</script>', '', page, flags=re.S).lower()
+        for words in ('mender', 'remote management', 'cloud services', 'node claim', 'automatic updates', 'ask for your email', '>unknown'):
+            assert words not in shown, (path, words)
+        assert 'not linked yet' in shown, path

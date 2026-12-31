@@ -1,0 +1,133 @@
+/* The panel that links this computer to an account: /link and the setup's
+   account step. Tokens and buttons come from common.css. */
+
+.link-panel {
+    position: relative;
+    padding: 22px 24px 24px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-sm);
+}
+/* The views are flex columns, which would beat the browser's own rule. */
+.link-panel [hidden] { display: none !important; }
+
+.link-head { display: flex; align-items: center; gap: 12px; }
+.link-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 600; line-height: 1.35; }
+.link-head h2:focus { outline: none; }
+.link-head h2:focus-visible { outline: 2px solid var(--accent-edge); outline-offset: 4px; border-radius: 4px; }
+
+.link-mark {
+    width: 34px; height: 34px;
+    flex-shrink: 0;
+    display: grid; place-items: center;
+    border-radius: var(--r-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+.link-mark svg {
+    width: 17px; height: 17px;
+    fill: none; stroke: currentColor;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.link-mark > * { display: none; }
+.link-panel[data-tone="plain"] .for-plain,
+.link-panel[data-tone="busy"] .for-busy,
+.link-panel[data-tone="ok"] .for-ok,
+.link-panel[data-tone="warn"] .for-warn { display: block; }
+.link-panel[data-tone="ok"] .link-mark { background: var(--ok); color: #fff; }
+.link-panel[data-tone="ok"] .link-mark svg,
+.link-panel[data-tone="warn"] .link-mark svg { stroke-width: 2.4; }
+.link-panel[data-tone="warn"] .link-mark { background: var(--warn-soft); color: var(--warn-ink); }
+
+.link-spinner {
+    width: 17px; height: 17px;
+    border: 2px solid var(--accent-edge);
+    border-top-color: var(--accent);
+    border-radius: var(--r-pill);
+    animation: link-spin 0.9s linear infinite;
+}
+@keyframes link-spin { to { transform: rotate(360deg); } }
+
+.link-view { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.link-view p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
+.link-view a:not(.ds-btn), .link-notice a { color: var(--accent); }
+.link-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+
+/* The code, made to be read from across the desk. */
+.link-code-box {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 18px 18px 18px 22px;
+    margin: 2px 0 4px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+}
+.link-code {
+    font-family: var(--font-mono);
+    font-size: 40px; font-weight: 500; line-height: 1.1;
+    letter-spacing: 0.04em;
+    color: var(--ink);
+    white-space: nowrap;
+}
+#linkCopy { min-width: 68px; justify-content: center; }
+#linkElsewhere strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+
+.link-view .link-waiting {
+    display: flex; align-items: baseline; gap: 10px;
+    margin-top: 4px; padding-top: 14px;
+    border-top: 1px solid var(--line-2);
+    font-size: 13px;
+}
+.link-pulse {
+    width: 8px; height: 8px;
+    flex-shrink: 0;
+    border-radius: var(--r-pill);
+    background: var(--accent);
+    animation: link-pulse 1.8s ease-in-out infinite;
+}
+@keyframes link-pulse { 50% { opacity: 0.25; } }
+
+.link-id, .link-account {
+    padding: 12px 16px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+}
+.link-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.link-account strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.link-view .link-account-help { margin-top: 4px; font-size: 13px; }
+.link-id-label { font-size: 12.5px; color: var(--ink-2); }
+.link-id .mono { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+
+.link-notice {
+    margin: 16px 0 0; padding: 10px 14px;
+    border-radius: var(--r-sm);
+    background: var(--warn-soft);
+    color: var(--ink);
+    font-size: 13px; line-height: 1.5;
+}
+.link-notice.danger { background: oklch(0.96 0.03 25); }
+
+/* For screen readers only. */
+.link-live {
+    position: absolute;
+    width: 1px; height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.link-later { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.link-back { display: inline-block; margin-bottom: 14px; font-size: 13px; color: var(--ink-2); text-decoration: none; }
+.link-back:hover { color: var(--ink); text-decoration: underline; }
+
+@media (max-width: 600px) {
+    .link-page { padding: 24px 16px 40px; }
+    .link-panel { padding: 18px 16px 20px; }
+    .link-code-box { flex-direction: column; gap: 14px; padding: 20px 12px 16px; }
+    .link-actions .ds-btn { flex: 1 1 auto; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .link-spinner, .link-pulse { animation: none; }
+}

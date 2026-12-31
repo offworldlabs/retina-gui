@@ -187,6 +187,7 @@ Route modules are imported at the bottom of `app.py`, after the app exists, beca
 | `fleet` | [routes/fleet.py](../src/routes/fleet.py) | [fleet-and-naming.md](features/fleet-and-naming.md), [Summary page](#summary-page) |
 | `remote_access` | [routes/remote_access.py](../src/routes/remote_access.py) | [remote-access.md](features/remote-access.md) |
 | `tutorial` | [routes/tutorial.py](../src/routes/tutorial.py) | [tutorial.md](features/tutorial.md) |
+| `link` | [routes/link.py](../src/routes/link.py) | [desktop-mode.md](features/desktop-mode.md#linking-to-an-account) |
 
 `inject_globals` (a context processor) adds to every template: `node_id`, the owl-os and
 retina-node versions, `is_remote` and `pathway` (which way the request arrived, defaulting to
@@ -261,7 +262,8 @@ invisibly with no way to cancel it short of waiting out the budget or restarting
 - It does nothing while the setup wizard is in progress, because the wizard redirects `/config`
   back to itself and the two would bounce forever.
 - Allowed prefixes (`_CALIBRATION_ALLOWED_PREFIXES`): `/config` (the page and the status
-  endpoints its modal polls), `/calibrate`, `/radar`, `/static`, `/favicon`, and the fleet-scope
+  endpoints its modal polls), `/calibrate`, `/radar`, `/link` (a desktop's account link),
+  `/static`, `/favicon`, and the fleet-scope
   routes `/summary`, `/api/fleet` and `/healthz`. Fleet routes belong to whoever is browsing, who
   may not be the person who started the run. `/healthz` is how every other node decides whether
   this one still exists, so redirecting it would make a calibrating node look unreachable to
@@ -546,7 +548,10 @@ redirects to `/set-up` while the setup wizard is in progress. Otherwise it shows
   `/config/apply` and polls `/config/apply/status` every second, showing the phase label and
   the settle countdown. The button stays disabled until the run reaches a terminal state, so it
   cannot be clicked into a second, colliding compose run. See [The apply service](#the-apply-service).
-- A Telemetry card, absent (not empty) when the telemetry package is not installed. It shows
+- On a desktop node, a card saying whether the computer is linked to a retina.fm account. See
+  [desktop-mode.md](features/desktop-mode.md#on-the-home-page).
+- A Telemetry card, absent (not empty) when the telemetry package is not installed, and on a
+  desktop node until it is linked. It shows
   the node identifier (`node_ref`) with a link to that node's page on the dashboard, the state, and the `detail` prose from retina-telemetry
   verbatim: mapping its states to our own wording would be a second vocabulary to keep in step
   with a file we do not own. See [device-state-and-telemetry.md](features/device-state-and-telemetry.md).

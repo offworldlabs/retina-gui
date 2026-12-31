@@ -56,9 +56,9 @@
     </div>
     {% endif %}
 
-    {# Absent when the telemetry package isn't installed — not a fault, so no
+    {% if desktop_mode %}{% include '_link_card.html' %}{% endif %}{# Absent when the telemetry package isn't installed — not a fault, so no
        card rather than an empty one. See telemetry_status.py. #}
-    {% if telemetry %}
+    {% if telemetry and (not desktop_mode or (telemetry.link and telemetry.link.state == 'linked')) %}
     <section class="telemetry-section" data-tutorial="home-system">
         <div class="section-head"><h2>Telemetry</h2></div>
         <div class="svc-card">

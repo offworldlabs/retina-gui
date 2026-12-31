@@ -1,0 +1,158 @@
+{# Linking this computer to its owner's account: the body of /link and of the
+   setup's account step. The view for the current state is visible from the
+   start, and static/link.js moves between the views. `in_setup` is set by the
+   step, `setup_finished` by the page.
+   See docs/features/desktop-mode.md#linking-to-an-account #}
+{% set panel = link_panel() %}
+{% set view, status = panel.view, panel.status %}
+{% set link = status.link or {} %}
+{% set address = link.verification_uri or '' %}
+{% set no_detail = 'Check them on the Radar tab. Once they are corrected they are sent again by themselves.' %}
+{% set being_registered = 'This computer is being registered. It gets its node ID in a moment.' %}
+{# /config leads back to the setup while it is in progress. #}
+{% set can_configure = not (in_setup or setup_in_progress) %}
+{% set views = {
+    'unlinked':       ("This computer isn't linked yet", 'plain'),
+    'starting':       ('Getting a code', 'busy'),
+    'waiting':        ('Confirm this code on the website', 'plain'),
+    'approved':       ('Confirmed on the website', 'ok'),
+    'linked':         ('This computer is linked', 'ok'),
+    'denied':         ('The code was refused', 'warn'),
+    'expired':        ('The code ran out', 'warn'),
+    'link_again':     ("This computer isn't linked any more", 'warn'),
+    'other_computer': ('This node belongs to another computer', 'warn'),
+    'server_off':     ("Linking isn't available at the moment", 'warn'),
+    'no_machine_id':  ("This computer couldn't be recognised", 'warn'),
+    'desktop_limit':  ('Your account has no room for another desktop', 'warn'),
+    'config':         ("The settings weren't accepted", 'warn'),
+    'not_running':    ("Part of the node isn't running", 'warn'),
+    'checking':       ('Waiting for the node to report', 'busy'),
+    'no_answer':      ('No answer yet', 'warn'),
+} %}
+{% macro begin(name) %}<div class="link-view" data-view="{{ name }}" data-title="{{ views[name][0] }}" data-tone="{{ views[name][1] }}"{% if name != view %} hidden{% endif %}>{% endmacro %}
+{% macro configure() %}<a class="ds-btn primary" href="/config">Open the Radar settings</a>{% endmacro %}
+{# Nothing says which of telemetry's sentences name the Radar tab, so each comes with the way there. #}
+{% macro configure_with_detail() %}{% if can_configure %}<div class="link-actions" data-with-detail{% if not status.detail %} hidden{% endif %}>{{ configure() }}</div>{% endif %}{% endmacro %}
+{% macro ask(label, style='primary') %}<div class="link-actions">{% if caller %}{{ caller() }}{% endif %}<button type="button" class="ds-btn {{ style }}" data-link-ask>{{ label }}</button></div>{% endmacro %}
+<section class="link-panel" id="linkPanel" aria-labelledby="linkTitle" data-tone="{{ views[view][1] }}" data-status='{{ status|tojson }}'>
+    <div class="link-head">
+        <span class="link-mark" aria-hidden="true">
+            <svg class="for-plain" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+            <span class="link-spinner for-busy"></span>
+            <svg class="for-ok" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>
+            <svg class="for-warn" viewBox="0 0 24 24"><path d="M12 6v7"/><path d="M12 17.5v.01"/></svg>
+        </span>
+        {# Takes the focus when the element that had it goes away. #}
+        <h2 id="linkTitle" tabindex="-1">{{ views[view][0] }}</h2>
+    </div>
+
+    {{ begin('unlinked') }}
+        <p data-lead>Link it to your retina.fm account to send its data and see it there.{% if not in_setup %} The radar works here without it.{% endif %}</p>
+        <p>You get a short code here and confirm it on the website.</p>
+        {{ ask('Get a code') }}
+    </div>
+
+    {{ begin('starting') }}
+        <p data-lead>This takes a few seconds.</p>
+        <p>If it takes longer, leave this page open. The node keeps trying.</p>
+    </div>
+
+    {{ begin('waiting') }}
+        <div class="link-code-box">
+            <span class="link-code" data-field="user_code">{{ link.user_code or '' }}</span>
+            <button type="button" class="ds-btn ghost sm" id="linkCopy" aria-label="Copy the code">Copy</button>
+        </div>
+        <p>Open the website and check that it shows the same code before you confirm.</p>
+        <div class="link-actions">
+            <a class="ds-btn primary" id="linkOpen" target="_blank" rel="noopener noreferrer" href="{{ link.verification_uri_complete or address }}"{% if not (link.verification_uri_complete or address) %} hidden{% endif %}>Open the website
+                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+        </div>
+        <p id="linkElsewhere"{% if not address %} hidden{% endif %}>On another device, go to <strong data-field="address">{{ address[8:] if address.startswith('https://') else address }}</strong> and enter the code.</p>
+        <p class="link-waiting"><span class="link-pulse" aria-hidden="true"></span><span>Waiting for you to confirm. <span data-field="time_left"></span></span></p>
+    </div>
+
+    {{ begin('approved') }}
+        {% if setup_finished and not in_setup %}
+        <p data-lead data-field="detail" data-without="{{ being_registered }}">{{ status.detail or being_registered }}</p>
+        <p data-without-detail{% if status.detail %} hidden{% endif %}>If this stays for more than a few minutes, restart the node in the RETINA Node app.</p>
+        {{ configure_with_detail() }}
+        {% else %}
+        <p data-lead>This computer gets its node ID when the setup is finished.</p>
+        {% endif %}
+    </div>
+
+    {{ begin('linked') }}
+        <div class="link-id"{% if not status.node_id %} hidden{% endif %}>
+            <span class="link-id-label">Node ID</span>
+            <span class="mono" data-field="node_id">{{ status.node_id or '' }}</span>
+        </div>
+        <div class="link-account"{% if not status.account %} hidden{% endif %}>
+            <p>Linked to <strong data-field="account">{{ status.account or '' }}</strong></p>
+            <p class="link-account-help">Not your account? Ask its owner to unlink this computer on retina.fm, then link it here again. If you can't, ask us on <a href="{{ panel.discord }}" target="_blank" rel="noopener noreferrer">Discord</a>.</p>
+        </div>
+        <p data-lead>Data from a new desktop is checked before it counts on the network. <span data-field="detail" data-without="There is nothing more to do here.">{{ status.detail or 'There is nothing more to do here.' }}</span></p>
+        {{ configure_with_detail() }}
+    </div>
+
+    {{ begin('denied') }}
+        <p data-lead>It was refused on the website, so this computer isn't linked. To link it after all, get a new code and confirm that one.</p>
+        {{ ask('Get a new code') }}
+    </div>
+
+    {{ begin('expired') }}
+        <p data-lead>It wasn't confirmed in time, so this computer isn't linked. Get a new one when you are ready.</p>
+        {{ ask('Get a new code') }}
+    </div>
+
+    {{ begin('link_again') }}
+        <p data-lead>The node was unlinked, another computer took its place, a copy of it ran on another computer, or the account is gone. Nothing is sent from here until you link this computer again.</p>
+        {{ ask('Link again') }}
+    </div>
+
+    {{ begin('other_computer') }}
+        <p data-lead>This folder was set up on another computer, and that computer keeps its node. Nothing is sent from here.</p>
+        <p>If this computer replaces that one, you can say so on the website when you confirm the code.</p>
+        {{ ask('Link this computer') }}
+    </div>
+
+    {{ begin('server_off') }}
+        <p data-lead>retina.fm doesn't offer it for desktop computers right now. The radar works here meanwhile, and you can try again later.</p>
+        {{ ask('Try again') }}
+    </div>
+
+    {{ begin('no_machine_id') }}
+        <p data-lead>The node couldn't tell this computer apart from others, so it can't be linked yet. Restart the node in the RETINA Node app.</p>
+    </div>
+
+    {{ begin('desktop_limit') }}
+        <p data-lead>It already has as many desktops as it can have. Unlink one on the website, and this computer is linked by itself a few minutes later.</p>
+        <p>To use another account instead, get a new code.</p>
+        {{ ask('Get a new code', 'ghost') }}
+    </div>
+
+    {{ begin('config') }}
+        <p data-lead>retina.fm didn't take this node's settings, so nothing is sent yet.</p>
+        <p data-field="detail" data-without="{{ no_detail }}">{{ status.detail or no_detail }}</p>
+        {% call ask('Get a new code', 'ghost') %}{% if can_configure %}{{ configure() }}{% endif %}{% endcall %}
+    </div>
+
+    {{ begin('not_running') }}
+        <p data-lead>The part that talks to retina.fm isn't running. It starts with the node, so wait a minute.</p>
+        <p>If this stays, restart the node in the RETINA Node app.</p>
+    </div>
+
+    {{ begin('checking') }}
+        <p data-lead>This usually takes a few seconds.</p>
+        <p>If this stays, restart the node in the RETINA Node app.</p>
+    </div>
+
+    {{ begin('no_answer') }}
+        <p data-lead>The node hasn't answered. It may still be starting, so wait a moment and try again.</p>
+        {{ ask('Try again') }}
+    </div>
+
+    <p class="link-notice" id="linkOffline"{% if view == 'not_running' or not link.offline %} hidden{% endif %}>No connection to retina.fm right now. The node keeps trying.</p>
+    <p class="link-notice" id="linkUnreachable" hidden>This page can't reach the node on this computer. It keeps trying.</p>
+    <p class="link-notice danger" id="linkError" hidden><span></span> <a href="/link" hidden>Reload the page</a></p>
+    <div class="link-live" id="linkLive" role="status" aria-live="polite"></div>
+</section>

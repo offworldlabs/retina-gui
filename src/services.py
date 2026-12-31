@@ -11,7 +11,7 @@ import os
 from access_identity import AccessIdentity
 from apply_service import ApplyService
 from blah2_client import Blah2Client
-from calibrator import Calibrator
+from calibrator import DESKTOP_ACK_TIMEOUT_SECONDS, Calibrator
 from config_manager import ConfigManager
 from device_state import DeviceState
 from mdns_peers import peer_directory_from_env
@@ -19,6 +19,7 @@ from mender import MenderClient
 from mender_connect import MenderConnect
 from network_manager import NetworkManager
 from node_name import NodeName
+from node_platform import is_desktop
 from remote_access import RemoteAccess
 from retina_tracker_client import RetinaTrackerClient
 from ssh_keys import SSHKeyManager
@@ -202,7 +203,8 @@ retina_tracker_client = RetinaTrackerClient(
 # calibrator._preflight). The guard resolves `calibrator` lazily, so the
 # cycle is fine.
 calibrator = Calibrator(blah2_client, retina_tracker_client,
-                        config_mgr=config_mgr, apply_service=apply_service)
+                        config_mgr=config_mgr, apply_service=apply_service,
+                        ack_timeout_seconds=DESKTOP_ACK_TIMEOUT_SECONDS if is_desktop() else None)
 
 
 def _on_calibration_complete(status):

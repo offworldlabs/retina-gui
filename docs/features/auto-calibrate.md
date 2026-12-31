@@ -231,7 +231,8 @@ All tuning during a run goes through blah2's live retune protocol and is in-memo
 
 1. `Blah2Client.retune` posts `/capture/retune` and gets back a `generation`.
 2. `_apply_tuning` polls `/capture/retune/status` until that generation is acked (`ACK_TIMEOUT_SECONDS`, one retry after
-   `APPLY_RETRY_DELAY_SECONDS`) and returns blah2's `appliedAt` (ms).
+   `APPLY_RETRY_DELAY_SECONDS`) and returns blah2's `appliedAt` (ms). A desktop node waits
+   `DESKTOP_ACK_TIMEOUT_SECONDS`, because on a Mac the SDRplay driver takes about 1.5 s to set each tuner's gain.
 3. `_read_overload` polls `/capture/overload-status` for a report whose timestamp is at least `appliedAt`
    (`RF_STATUS_TIMEOUT_SECONDS`). A timeout raises, with a hint that blah2 may be too old for live tune.
 

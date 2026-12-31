@@ -39,7 +39,7 @@
         </p>
 
         <p style="font-size:12.5px;color:var(--ink-3);margin:0;">
-            We will ask for your email at the end of setup. Every box here is optional,
+            {% if not desktop_mode %}We will ask for your email at the end of setup. {% endif %}Every box here is optional,
             and you can skip this step. Nothing here is published, none of it is checked,
             and you can change it later under How We Reach You on the Node tab.
         </p>
