@@ -13,6 +13,7 @@ from config_schema import (
     ContactFormConfig,
 )
 from node_name import MAX_LENGTH as NAME_MAX_LENGTH
+from node_platform import is_desktop
 
 bp = Blueprint('setup', __name__)
 
@@ -26,10 +27,19 @@ bp = Blueprint('setup', __name__)
 # See docs/features/setup-wizard.md#persistence-and-resume.
 LEGACY_RESUME_STEPS = {'claim': 'system'}
 
+# Steps setup.html leaves out on a desktop node, and the next step in the Pi
+# order that a node which saved one resumes at.
+# See docs/features/desktop-mode.md#setup-wizard.
+DESKTOP_SKIPPED_STEPS = {'system': 'radar', 'name': 'account'}
+
 
 def resume_point(step):
-    """Where a saved step resumes: itself, or its mapping for a retired key."""
-    return LEGACY_RESUME_STEPS.get(step, step)
+    """Where a saved step resumes: itself, or its mapping for a retired key
+    or for a step this node's wizard does not have."""
+    step = LEGACY_RESUME_STEPS.get(step, step)
+    if is_desktop():
+        step = DESKTOP_SKIPPED_STEPS.get(step, step)
+    return step
 
 
 @bp.route("/set-up")

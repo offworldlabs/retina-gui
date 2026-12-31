@@ -147,7 +147,9 @@ function beyondHorizon(distanceKm, horizonKm) {
 }
 
 // Step engine and per-step hooks. See docs/features/setup-wizard.md.
-function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
+// desktopMode: a desktop node, whose page has no System or Name step.
+// See docs/features/desktop-mode.md#setup-wizard
+function initSetupWizard(resumeStep, devMode, isRerun, demoMode, desktopMode) {
     var steps = [];
     var currentIndex = 0;
     var pollTimer = null;
@@ -459,10 +461,14 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
                 ? Promise.resolve()
                 : postJSON('/set-up/consent', {}).then(function(r) { return r.json(); });
             // Consent first: it is what unblocks telemetry, even if the cloud
-            // services toggle then fails.
+            // services toggle then fails. A desktop node has no Mender services
+            // for this page to turn on, so its box is the consent alone.
             recordConsent
-            .then(function() { return postJSON('/mender/cloud-services', {enabled: true}); })
-            .then(function(r) { return r.json(); })
+            .then(function() {
+                if (desktopMode) return null;
+                return postJSON('/mender/cloud-services', {enabled: true})
+                    .then(function(r) { return r.json(); });
+            })
             .then(function() { advance(); })
             .catch(function() {
                 btn.disabled = false;
@@ -870,6 +876,13 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode) {
         var installStatus = document.getElementById('radarInstallStatus');
         var regionCheck = document.getElementById('regionCheck');
         var packageStatus = document.getElementById('radarPackageStatus');
+
+        // Desktop: the RETINA Node app installs and updates the stack, and the
+        // server already rendered its version, so there is nothing to ask.
+        if (desktopMode) {
+            nextBtn.addEventListener('click', advance);
+            return;
+        }
 
         // Re-run: updates are managed remotely, so just inform. The version
         // lookup is cosmetic and never gates Continue.

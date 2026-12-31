@@ -6,6 +6,8 @@ from flask import Flask, abort, g, jsonify, redirect, render_template, request, 
 from flask.sessions import SecureCookieSessionInterface
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
+from node_platform import is_desktop
+
 # Configuration and shared services live in services.py because this module
 # body runs twice per process (as __main__ and again as `app`), so anything
 # constructed here would exist twice. Re-exported so `from app import ...` works.
@@ -97,6 +99,37 @@ class _PathwaySessionInterface(SecureCookieSessionInterface):
 
 app.session_interface = _PathwaySessionInterface()
 
+# The names a desktop node bound to loopback answers to.
+_LOOPBACK_HOSTS = ('127.0.0.1', '::1', 'localhost')
+
+
+def bind_host():
+    """The address the server binds: BIND_HOST when set, else 127.0.0.1 on a desktop node and :: on a Pi.
+
+    A desktop stack shares its host's network and holds the Docker socket, so it is
+    never on the LAN unless its owner sets BIND_HOST.
+    See docs/features/desktop-mode.md#port-binding-and-cookies.
+    """
+    return os.environ.get('BIND_HOST', '').strip() or ('127.0.0.1' if is_desktop() else '::')
+
+
+# Registered before CSRFProtect so it is the first hook: nothing else runs for a refused Host.
+@app.before_request
+def _answer_only_on_this_computer():
+    """On a desktop node bound to loopback, refuse every Host but a loopback name with 403.
+
+    A web page that rebinds its own name to 127.0.0.1 still sends that name as Host.
+    See docs/features/desktop-mode.md#port-binding-and-cookies.
+    """
+    if not is_desktop() or bind_host().lower() not in _LOOPBACK_HOSTS:
+        return None
+    host = request.host.strip().lower()
+    name = host[1:].partition(']')[0] if host.startswith('[') else host.partition(':')[0]
+    if name in _LOOPBACK_HOSTS:
+        return None
+    return "This node only answers on this computer.", 403, {'Content-Type': 'text/plain; charset=utf-8'}
+
+
 csrf = CSRFProtect(app)
 
 
@@ -138,7 +171,9 @@ def _reapply_shell_agreement():
         app.logger.exception("Re-applying the remote shell agreement failed")
 
 
-if not DEV_MODE:
+# None of this exists on a desktop node: no Mender units, mender-connect or
+# inventory marker. See docs/features/desktop-mode.md#hidden-features.
+if not DEV_MODE and not is_desktop():
     device_state.apply_startup_preferences()
     _reapply_shell_agreement()
     # node-infra reads only the inventory marker, and an untouched node has
@@ -169,6 +204,7 @@ except Exception:
 # Enforce radar at the Docker level: stop and remove retina-spectrum if it is running.
 # retina-spectrum is only allowed while the wizard location step or config toggle is active.
 if config_mgr.is_retina_node_installed():
+    import compose
     from restart_lock import OPPORTUNISTIC_TIMEOUT_SECONDS, restart_lock
     from stack_reconcile import find_stale_containers, reconcile
     try:
@@ -176,10 +212,10 @@ if config_mgr.is_retina_node_installed():
         # and a lock holder is mid-restart and stops retina-spectrum itself.
         # See docs/architecture.md#spectrum-and-stale-containers.
         with restart_lock(DATA_DIR, timeout=OPPORTUNISTIC_TIMEOUT_SECONDS):
-            subprocess.run(['docker', 'compose', '-p', 'retina-node', 'stop', 'retina-spectrum'],
-                           cwd=RETINA_NODE_PATH, capture_output=True, timeout=60)
-            subprocess.run(['docker', 'compose', '-p', 'retina-node', 'rm', '-sf', 'retina-spectrum'],
-                           cwd=RETINA_NODE_PATH, capture_output=True, timeout=30)
+            compose.run(['stop', 'retina-spectrum'],
+                        cwd=RETINA_NODE_PATH, capture_output=True, timeout=60)
+            compose.run(['rm', '-sf', 'retina-spectrum'],
+                        cwd=RETINA_NODE_PATH, capture_output=True, timeout=30)
 
             # Repair a recreate this process was killed in the middle of.
             # Nothing else clears it, and every later apply would fail.
@@ -198,17 +234,25 @@ if config_mgr.is_retina_node_installed():
         pass
 
 # Same for sdrconnect.service — never leave a node stuck serving SDRconnect
-# after a GUI restart.
-try:
-    subprocess.run(['systemctl', 'stop', 'sdrconnect.service'], capture_output=True, timeout=30)
-except Exception:
-    pass
+# after a GUI restart. A desktop node has no SDRconnect.
+if not is_desktop():
+    try:
+        subprocess.run(['systemctl', 'stop', 'sdrconnect.service'], capture_output=True, timeout=30)
+    except Exception:
+        pass
 
 
 # Never under pytest: conftest reloads this module per test, and each start()
 # would leak a permanent thread making real HTTP requests to other nodes.
 if "pytest" not in sys.modules:
-    peers.start()
+    if not is_desktop():
+        peers.start()
+    elif not DEV_MODE:
+        # No mDNS on a desktop node. Its RSPduo watchdog runs here, not on the
+        # host; imported here so nothing loads it under pytest. start() is
+        # idempotent, which the module body's second run relies on.
+        import desktop_watchdog
+        desktop_watchdog.start()
 
 
 def get_node_id():
@@ -250,6 +294,8 @@ def inject_globals():
         'fleet_nodes': banner_nodes(),
         # None except on a page a tour step lives on. See docs/features/tutorial.md
         'tutorial': tutorial_context(),
+        # Lets templates hide what needs the Pi host. See docs/features/desktop-mode.md
+        'desktop_mode': is_desktop(),
     }
 
 
@@ -403,4 +449,4 @@ def _keep_the_user_with_the_running_calibration():
 if __name__ == "__main__":
     port = int(os.environ.get('PORT', 80))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'
-    app.run(host="::", port=port, debug=debug)
+    app.run(host=bind_host(), port=port, debug=debug)

@@ -498,3 +498,23 @@ def test_nothing_an_owner_reads_still_sends_them_to_the_configuration_page():
         assert "Configuration page" not in text, path
         assert "from Configuration" not in text and "under Configuration" not in text, path
         assert "Home and" not in text, path
+
+
+# ── Desktop node ───────────────────────────────────────────────
+
+
+def test_a_desktop_node_hides_the_host_only_settings(app_client, telemetry, monkeypatch):
+    monkeypatch.setenv("RETINA_PLATFORM", "desktop")
+    radar = app_client.get("/config").data.decode()
+    node = app_client.get("/config/node").data.decode()
+    home = app_client.get("/").data.decode()
+    setup = app_client.get("/set-up").data.decode()
+    for body in (radar, node, home, setup):
+        for host_only in ('id="network"', 'id="ssh"', 'id="cloud"', 'id="remote"', "/network/",
+                          "/ssh-keys", ">Access<", ">Support<", "/mender/cloud-services", "/remote-access/", "/node-name",
+                          "/api/sdrconnect/ready", '<nav class="nav">', 'href="/summary"',
+                          'owl-os <span class="mono">', 'data-mode="sdrconnect"'):
+            assert host_only not in body, host_only
+    assert 'data-mode="radar"' in radar and 'data-mode="spectrum"' in radar
+    assert 'id="identifiers"' in node and 'id="claim"' in node
+    assert "RETINA Node Setup" in setup

@@ -1,5 +1,7 @@
 # SDR mode and stack restarts
 
+On a desktop node there is no SDRconnect mode and the SDR API is the `sdrplay-api` container; see [desktop-mode.md](desktop-mode.md).
+
 The node's single SDRplay RSPduo can be owned by one of three consumers at a time: the blah2 radar stack (`radar`), the retina-spectrum container (`spectrum`), or the SDRconnect systemd service (`sdrconnect`). `routes/sdr.py` switches between them, persists the choice, and also owns the shared "merge config and restart the radar stack" path used by config apply, tower selection and Auto-Calibrate. Every transition except the one into spectrum mode restarts `sdrplay_apiService` before handing the device over, and that restart needs more than a plain `systemctl restart`.
 
 ## Where it lives
@@ -44,6 +46,8 @@ Leaving radar, the mode is written first so the watchdog's guard applies immedia
 
 ### Readiness probes
 
+On a desktop node `POST /api/mode` with `sdrconnect` answers 409 and `/api/sdrconnect/ready` is 404. See [desktop-mode.md](desktop-mode.md#hidden-features).
+
 | Route | Ready when |
 | --- | --- |
 | `GET /api/spectrum/ready` | retina-spectrum answers on its URL with any HTTP response, including an error status |
@@ -80,6 +84,8 @@ One window is left open. An owner who closes the tab within moments of entering 
 ## Restarting sdrplay_apiService
 
 `restart_sdrplay_service` restarts `sdrplay.service` so the USB device is re-initialised before blah2 or SDRconnect claims it. Every caller first makes sure nothing holds the device, as the watchdog does by stopping the stack.
+
+On a desktop node it restarts the `sdrplay-api` container instead (`docker compose restart sdrplay-api`, then `up -d --force-recreate sdrplay-api` if that fails), with no `systemctl` and no `pkill`. The sections below describe the Pi. See [desktop-mode.md](desktop-mode.md#sdr-api-restart).
 
 ### Stop blah2 first
 

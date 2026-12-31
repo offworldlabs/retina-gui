@@ -24,7 +24,8 @@ requests are gated, and the machinery that keeps stack restarts from colliding.
 | [static/common.css](../static/common.css) | Shared design-system styles for every page |
 
 Where the files live on a node, and what the GUI reads and writes there, is in
-[operations/node-files.md](operations/node-files.md).
+[operations/node-files.md](operations/node-files.md). On a desktop node the GUI is a container
+in the project it drives; see [desktop-mode.md](features/desktop-mode.md).
 
 ## One instance per process
 
@@ -117,6 +118,12 @@ will not serve its own config page is worse than any of the problems these steps
 | `systemctl stop sdrconnect.service` | Never leave a node serving SDRconnect after a GUI restart. |
 | `peers.start()` | Starts the mDNS browse and probe threads. Skipped under pytest. |
 
+On a desktop node `apply_startup_preferences()`, `_reapply_shell_agreement()`,
+`publish_marker()`, `systemctl stop sdrconnect.service` and `peers.start()` do not run.
+`secret_key()` still does. The stop of `retina-spectrum` and the repair go through
+`compose.run`, and `desktop_watchdog.start()` runs instead of `peers.start()`, except in dev
+mode. See [desktop-mode.md](features/desktop-mode.md#hidden-features).
+
 ### Shell agreement
 
 The owner's remote shell choice lives in `/data`, which survives an OS update. The enforcement
@@ -196,11 +203,15 @@ payload when the address names a tour step that lives on the page being rendered
 Flask runs app-level `before_request` handlers in registration order. The order in `app.py`
 is:
 
-1. `CSRFProtect`'s own hook (registered when `CSRFProtect(app)` is constructed).
-2. `_gate_the_remote_pathways`.
-3. `_keep_the_user_with_the_running_calibration`.
+1. `_answer_only_on_this_computer`, registered before `CSRFProtect(app)`. Only a desktop node
+   bound to loopback uses it: a request whose Host is not a loopback name gets 403 before
+   anything else runs. See
+   [desktop-mode.md](features/desktop-mode.md#port-binding-and-cookies).
+2. `CSRFProtect`'s own hook (registered when `CSRFProtect(app)` is constructed).
+3. `_gate_the_remote_pathways`.
+4. `_keep_the_user_with_the_running_calibration`.
 
-The order of 2 and 3 matters. The calibration hook redirects GETs to `/config`. If it ran
+The order of 3 and 4 matters. The calibration hook redirects GETs to `/config`. If it ran
 first, an unauthenticated visitor arriving during a calibration would be bounced to a page they
 are not allowed to see instead of to the login form.
 
@@ -445,6 +456,11 @@ It runs in two places: `_repair` in [routes/sdr.py](../src/routes/sdr.py), after
 times out or fails on a name conflict, and at startup, because after a GUI restart the process
 that could have cleaned up is gone.
 
+On a desktop node the GUI is a container in this project, so a recreate can also kill the GUI
+itself. `compose.run` never lets a call stop, recreate or remove it, and `find_stale_containers`
+never lists a renamed container of a protected service. See
+[desktop-mode.md](features/desktop-mode.md#compose-calls).
+
 ## The restart lock
 
 Every path that runs `docker compose` against the `retina-node` project must hold
@@ -512,6 +528,10 @@ reverts to `config.yml`, and the run would carry on attributing readings to sett
 in effect. If either staleness timeout changes, change both, or a crashed calibration would
 either silence the watchdog indefinitely or let it restart under a live run. Changing
 `DATA_DIR` on a node also silently decouples the two.
+
+On a desktop node there is no cron script: the watchdog is a thread of the GUI itself
+(`desktop_watchdog.py`), which takes the same lock and reads the same two files. See
+[desktop-mode.md](features/desktop-mode.md#rspduo-watchdog).
 
 ## Home page
 

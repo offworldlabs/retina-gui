@@ -1,6 +1,24 @@
 {% from "setup/_while_you_wait.html" import while_you_wait %}
 <!-- Packages step -->
 <div data-step="radar" class="step-panel" style="display:none;">
+    {% if desktop_mode %}
+    {# The RETINA Node app installs and updates the stack on a desktop node, so
+       this step only reports the installed version (mender.installed_stack_version).
+       See docs/features/desktop-mode.md#setup-wizard #}
+    <div class="wiz-title-row">
+        <h1>RETINA packages</h1>
+        <p>Updates come from the RETINA Node desktop app.</p>
+    </div>
+    <div class="step-stack">
+        <div class="step-card">
+            <div class="step-card-body">
+                <div class="step-card-title">RETINA packages <span style="font-weight:400;color:var(--ink-3);font-size:13px;margin-left:4px;">{{ retina_node_version or 'version unknown' }}</span></div>
+                <div class="step-card-sub">Installed on this computer</div>
+            </div>
+            {% if retina_node_version %}<span class="text-success">&#10003;</span>{% endif %}
+        </div>
+    </div>
+    {% else %}
     <div class="wiz-title-row">
         <h1>RETINA packages</h1>
         <p id="radarDescription"></p>
@@ -37,4 +55,5 @@
     {# No duration: the package card already shows one from formatSize.
        See docs/features/setup-wizard.md#while-you-wait-checklist #}
     {{ while_you_wait('radarInstallWait', none) }}
+    {% endif %}
 </div>

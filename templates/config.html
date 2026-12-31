@@ -114,20 +114,24 @@
         <h3>ADS-B</h3>
         <a href="#truth" data-tutorial="cfg-adsb-nav">ADS-B Truth</a>
         <a href="#tar1090" data-tutorial="cfg-adsb-nav">tar1090</a>
+        {%- if not desktop_mode %}
         <h3>Access</h3>
         <a href="#ssh" data-tutorial="cfg-ssh-nav">SSH Access</a>
+        {%- endif %}
         {%- else %}
         <h3>Node</h3>
         <a href="#identifiers">Identifiers</a>
         <a href="#claim">Node Claim</a>
         <a href="#contact">How We Reach You</a>
-        <a href="#network" data-tutorial="cfg-network-nav">Network</a>
+        {% if not desktop_mode %}<a href="#network" data-tutorial="cfg-network-nav">Network</a>{% endif %}
         <h3>Setup</h3>
         <a href="#wizard">Setup Wizard</a>
         <a href="#tutorial">Tutorial</a>
+        {%- if not desktop_mode %}
         <h3>Support</h3>
         <a href="#cloud">Cloud Services</a>
         <a href="#remote">Remote Support</a>
+        {%- endif %}
         {%- endif %}
     </aside>
 
@@ -136,7 +140,7 @@
         <div class="config-page-head">
             <div data-tutorial="cfg-head">
                 <h1>{{ page_title }}{% if developer_mode %} <span class="ds-pill" style="font-size:12px;vertical-align:middle;">Developer mode</span>{% endif %}</h1>
-                <div class="sub">{% if on_radar %}Tune the radar pipeline: mode, tower, capture and ADS-B. Changes apply when you press Apply changes.{% else %}Manage the node: its name and owner, how we reach you, its network and support access.{% endif %}</div>
+                <div class="sub">{% if on_radar %}Tune the radar pipeline: mode, tower, capture and ADS-B. Changes apply when you press Apply changes.{% else %}{% if desktop_mode %}Manage the node: its owner and how we reach you.{% else %}Manage the node: its name and owner, how we reach you, its network and support access.{% endif %}{% endif %}</div>
             </div>
         </div>
 
@@ -208,18 +212,18 @@
         <section id="mode" class="cfg-section" data-tutorial="cfg-mode">
             <div class="cfg-section-head">
                 <h2>Mode</h2>
-                <span class="desc">Switch the node between passive radar, spectrum analysis, and SDRconnect.</span>
+                <span class="desc">Switch the node between {% if desktop_mode %}passive radar and spectrum analysis.{% else %}passive radar, spectrum analysis, and SDRconnect.{% endif %}</span>
             </div>
             <div class="cfg-body">
                 <div class="toggle-row mode-row" style="padding:0;border:0;">
                     <div class="ds-segmented" id="modeSegmented" role="group" aria-label="Mode">
                         <button type="button" class="ds-segmented-btn" data-mode="radar">Radar</button>
                         <button type="button" class="ds-segmented-btn" data-mode="spectrum">Spectrum</button>
-                        <button type="button" class="ds-segmented-btn" data-mode="sdrconnect">SDRconnect</button>
+                        {% if not desktop_mode %}<button type="button" class="ds-segmented-btn" data-mode="sdrconnect">SDRconnect</button>{% endif %}
                     </div>
                     <div class="body">
                         <div class="name" id="modeLabel">Radar</div>
-                        <div class="desc">Radar runs the blah2 passive radar pipeline. Spectrum stops blah2 and starts retina-spectrum. SDRconnect stops both and starts the SDRconnect server for a remote desktop client.</div>
+                        <div class="desc">Radar runs the blah2 passive radar pipeline. Spectrum stops blah2 and starts retina-spectrum.{% if not desktop_mode %} SDRconnect stops both and starts the SDRconnect server for a remote desktop client.{% endif %}</div>
                     </div>
                     <span class="spinner-border spinner-border-sm" id="modeSpinner" style="display:none;width:.9em;height:.9em;border-width:1.5px;flex-shrink:0;"></span>
                 </div>
@@ -320,7 +324,7 @@
                            server decides the name on every write and the browser
                            cannot send a different one.
                            See docs/features/config-editor.md#receiver-name #}
-                        <div class="label-col"><label>Name</label><span class="help">This node's name. Change it under <a href="/config/node#identifiers">Identifiers</a> on the Node tab.</span></div>
+                        <div class="label-col"><label>Name</label><span class="help">This node's name.{% if not desktop_mode %} Change it under <a href="/config/node#identifiers">Identifiers</a> on the Node tab.{% endif %}</span></div>
                         <div>
                             <div class="cfg-readonly" id="rxNameDisplay">{{ node_name or node_id }}</div>
                             {% if rx_name_err %}<div style="color:var(--danger);font-size:12px;margin-top:4px;">{{ rx_name_err }}</div>{% endif %}
@@ -552,7 +556,7 @@
 
         </form>
 
-        {# ════ Access ════ #}
+{% if not desktop_mode %}        {# ════ Access ════ #}
         <h2 class="cfg-group">Access</h2>
         <section id="ssh" class="cfg-section" data-tutorial="cfg-ssh">
             <div class="cfg-section-head">
@@ -593,7 +597,7 @@
                 <p style="color:var(--ink-3);font-size:13px;margin:14px 0 0;">No SSH keys configured.</p>
                 {% endif %}
             </div>
-        </section>
+        </section>{% endif %}
 
         {# ── Save bar (bottom of all sections) ── #}
         {% if retina_installed %}
@@ -623,7 +627,7 @@
                 <span class="desc">What this node is called, the address that always reaches it, and the two IDs it is known by.</span>
             </div>
             <div class="cfg-body">
-                <div class="cfg-row">
+                {% if not desktop_mode %}<div class="cfg-row">
                     <div class="label-col">
                         <label for="nodeNameInput">Name</label>
                         <span class="help">
@@ -643,7 +647,7 @@
                         </div>
                         <div id="nodeNameStatus" style="font-size:12px;margin-top:6px;"></div>
                     </div>
-                </div>
+                </div>{% endif %}
                 <div class="cfg-row">
                     <div class="label-col">
                         <label>Address</label>
@@ -853,7 +857,7 @@
             </div>
         </section>
 
-        {# ── Network ── #}
+{% if not desktop_mode %}        {# ── Network ── #}
         <section id="network" class="cfg-section" data-tutorial="cfg-network">
             <div class="cfg-section-head">
                 <h2>Network</h2>
@@ -916,7 +920,7 @@
                     <span id="netConnectStatus" style="font-size:13px;"></span>
                 </div>
             </div>
-        </section>
+        </section>{% endif %}
 
         {# ════ Setup ════ #}
         <h2 class="cfg-group">Setup</h2>
@@ -940,7 +944,7 @@
         <section id="tutorial" class="cfg-section">
             <div class="cfg-section-head">
                 <h2>Tutorial</h2>
-                <span class="desc">A guided tour of the Summary, Views, Node and Radar tabs.</span>
+                <span class="desc">A guided tour of the {% if not desktop_mode %}Summary, {% endif %}Views, Node and Radar tabs.</span>
             </div>
             <div class="cfg-body" style="display:flex;align-items:center;gap:14px;">
                 <a href="/tutorial" class="ds-btn ghost" id="launchTutorialBtn">
@@ -950,7 +954,7 @@
             </div>
         </section>
 
-        {# ════ Support ════ #}
+{% if not desktop_mode %}        {# ════ Support ════ #}
         <h2 class="cfg-group">Support</h2>
         {# ── Cloud services ── #}
         <section id="cloud" class="cfg-section">
@@ -1030,7 +1034,7 @@
                     stays up to date.
                 </div>
             </div>
-        </section>
+        </section>{% endif %}
 
         {% endif %}
 
@@ -1142,7 +1146,7 @@
         </div>
     </div>
 </div>
-{% else %}
+{% elif not desktop_mode %}
 {# Bootstrap modal for cloud services disable confirmation #}
 <div class="modal fade" id="disableCloudModal" tabindex="-1">
     <div class="modal-dialog">
@@ -1178,7 +1182,7 @@
 var NODE_URL = 'http://{{ node_id }}.local';
 var NODE_ID = {{ node_id | tojson }};
 
-{% if not on_radar %}
+{% if not on_radar and not desktop_mode %}
 // This node: rename. Its own Apply, not the radar form's: it saves the name
 // and, when the radar config names the receiver differently, starts one apply
 // and reports it. See docs/features/config-editor.md#applying-a-rename
@@ -1531,7 +1535,7 @@ var NODE_ID = {{ node_id | tojson }};
 })();
 
 {% endif %}
-{% if not on_radar %}
+{% if not on_radar and not desktop_mode %}
 // Network panel — status, scan, manual entry toggle, connect + poll
 (function() {
     var section = document.getElementById('network');
@@ -1976,7 +1980,7 @@ if (discardBtn) discardBtn.addEventListener('click', () => {
 });
 
 {% endif %}
-{% if not on_radar %}
+{% if not on_radar and not desktop_mode %}
 // Cloud services toggle
 (function() {
     const toggle = document.getElementById('cloudServicesToggle');
@@ -2903,7 +2907,7 @@ if (discardBtn) discardBtn.addEventListener('click', () => {
 })();
 </script>
 
-{# ── Remote support ── #}
+{% if not desktop_mode %}{# ── Remote support ── #}
 <script>
 (function () {
     var support = document.getElementById('remoteToggle');
@@ -2966,6 +2970,6 @@ if (discardBtn) discardBtn.addEventListener('click', () => {
         return b.shell_allowed ? 'On.' : 'Off. No session can be opened, from anywhere.';
     });
 })();
-</script>
+</script>{% endif %}
 {% endif %}
 {% endblock %}

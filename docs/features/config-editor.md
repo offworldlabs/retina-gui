@@ -169,6 +169,9 @@ page: it is set once and rarely revisited. Testing is first because the person t
 returns to it after every change. Mode leads the Radar group because it decides whether the
 radar runs at all, and it is applied by the same Apply changes button as the sections below it.
 
+A desktop node hides the Network, SSH Access, Cloud Services and Remote Support sections and the
+node-name field. See [desktop-mode.md](desktop-mode.md#hidden-features).
+
 `#configForm`, the form Apply changes submits, wraps Cached Towers, Tower, Capture and the ADS-B
 group and nothing else; it and the save bar are on Radar Settings only, and Node Settings posts
 no radar field. Every other section has inputs or forms of its own, so it has to stay outside: a form cannot

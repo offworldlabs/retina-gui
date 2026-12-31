@@ -50,6 +50,9 @@ the `[data-step]` elements in document order, so reordering the includes reorder
 | 9 | `account` | Your email | Yes | Claim record, or nothing on Skip |
 | 10 | `complete` | You're all set | n/a | Completion flag; the receiver name; forces radar mode |
 
+A desktop node's page leaves out the System and Name panels, so its wizard has 8 steps. See
+[desktop-mode.md](desktop-mode.md#setup-wizard).
+
 The order is deliberate. The owner answers about themselves first (agreements, contact,
 support), while the node is still a box on a desk; then the node is brought up to date, which
 is as early as it can be because the OS update arrives through the cloud services the
@@ -215,7 +218,8 @@ first). **Cloud Services** has the
 third checkbox, "Enable cloud services and data publication", with the publication disclosure
 under it. Continue is enabled only when all three are ticked. On Continue the page posts
 `/set-up/consent`, then `/mender/cloud-services` with `enabled: true`, then advances. On failure
-the button is restored.
+the button is restored. A desktop node keeps all three boxes (the third is also the consent to
+publish data) but does not post to `/mender/cloud-services`, which is not available there.
 
 - One consent record covers both documents. `save_telemetry_consent` writes the shape the wire
   expects (`licence`, `remote_management`, `publication`), and `TELEMETRY_CONSENT_VERSION` names
@@ -416,6 +420,9 @@ turns out not to be needed.
 On a re-run the step makes one `/mender/check-os` call for the current version, says updates are
 managed remotely, and shows Continue.
 
+A desktop node has no System step: the panel is left out, and a saved `system` resumes at
+`radar`. See [desktop-mode.md](desktop-mode.md#setup-wizard).
+
 ## Packages
 
 Installs retina-node (`data-step="radar"`). On a first run the owner must tick the export
@@ -444,6 +451,10 @@ declaration ("This device will not be exported from the USA") before Install is 
   remotely, and Continue is shown. The version lookup there is cosmetic and never gates Continue.
 
 The package card's size and duration come from `formatSize` ("~600 MB · 5-10 minutes").
+
+On a desktop node the step only reports the installed version and says updates come from the
+RETINA Node desktop app. It makes none of the calls above and Continue is available at once. See
+[desktop-mode.md](desktop-mode.md#setup-wizard).
 
 ## While You Wait checklist
 

@@ -5,6 +5,13 @@ import subprocess
 import time
 
 import requests
+import yaml
+
+from node_platform import is_desktop
+
+# What a desktop node answers to any stack install: the RETINA Node app owns
+# installs and updates there. See docs/features/desktop-mode.md#setup-wizard.
+APP_MANAGED_UPDATES = "Updates come from the RETINA Node desktop app"
 
 # Fake version history used by all dev-mode routes, newest first.
 # DEV_NODE_VERSION sets the simulated installed version (empty = fresh node).
@@ -37,7 +44,10 @@ class MenderClient:
         """Get device JWT via D-Bus from mender-auth.
 
         Returns (token, server_url) tuple, or (None, None) if not authenticated.
+        Always (None, None) on a desktop node, which has no D-Bus Mender client.
         """
+        if is_desktop():
+            return None, None
         try:
             result = subprocess.run(
                 [
@@ -93,9 +103,12 @@ class MenderClient:
         """Get (owl_os_version, retina_node_version) from Mender provides.
 
         Falls back to the running blah2 image tag for retina-node when
-        provides are missing. Either value may be None.
+        provides are missing. Either value may be None. A desktop node has no
+        OS version and reads retina-node's from installed_stack_version().
         See docs/features/ota-updates.md#installed-versions.
         """
+        if is_desktop():
+            return None, installed_stack_version()
         if self.dev_mode:
             return ('2.4.1-dev', self.dev_get_node_version())
 
@@ -184,8 +197,10 @@ class MenderClient:
         Used for retina-node stack updates only. OS updates run in managed
         mode. See docs/features/ota-updates.md#two-kinds-of-update.
 
-        Returns (success, error) tuple.
+        Returns (success, error) tuple. Never installs on a desktop node.
         """
+        if is_desktop():
+            return False, APP_MANAGED_UPDATES
         try:
             result = subprocess.run(
                 ["mender-update", "install", url],
@@ -208,6 +223,32 @@ class MenderClient:
             return False, "Installation timed out"
         except Exception as e:
             return False, str(e)
+
+
+def installed_stack_version() -> str | None:
+    """The desktop stack's version: config-merger's image tag in the installed compose file.
+
+    A release pins that tag to the retina-node version it ships. A
+    `${VAR:-default}` tag reads as its default. None when the file, the
+    service or a literal tag is missing. See docs/features/desktop-mode.md#setup-wizard.
+    """
+    from services import RETINA_NODE_PATH
+
+    try:
+        with open(os.path.join(RETINA_NODE_PATH, "docker-compose.yaml")) as f:
+            image = yaml.safe_load(f)["services"]["config-merger"]["image"]
+    except (OSError, yaml.YAMLError, KeyError, TypeError):
+        return None
+    if not isinstance(image, str):
+        return None
+    # The tag follows the repository name: a registry host may carry a port.
+    tag = image.split("@", 1)[0].rsplit("/", 1)[-1].partition(":")[2]
+    default = re.fullmatch(r"\$\{\w+:?-([^}]*)\}", tag)
+    if default:
+        tag = default.group(1)
+    elif "$" in tag:
+        return None
+    return tag or None
 
 
 def get_retina_node_version_from_docker() -> str | None:

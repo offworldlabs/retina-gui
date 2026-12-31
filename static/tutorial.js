@@ -216,8 +216,8 @@
     // to fit beside the page. See docs/features/tutorial.md#the-overlay
     function margins() {
         // A step with a picture uses a wide card, which no margin can hold.
-        // The welcome stands in the middle of the page, beside nothing.
-        if (steps[current].image || steps[current].welcome) return null;
+        // The welcome, and a desktop node's closing card, stand in the middle of the page.
+        if (steps[current].image || steps[current].welcome || steps[current].centred) return null;
         var column = document.querySelector('.shell') || document.querySelector('main.main');
         if (!column) return null;
         var box = column.getBoundingClientRect();
@@ -501,7 +501,8 @@
         // Said only when there is truly nothing to point at (for example the
         // Services cards while the node is in Spectrum mode). The welcome
         // points at nothing by design. See docs/features/tutorial.md#the-welcome
-        var nothing = all.length === 0 && !steps[current].welcome;
+        // A desktop node's centred closing card points at nothing either.
+        var nothing = all.length === 0 && !steps[current].welcome && !steps[current].centred;
         note.hidden = !nothing;
         if (nothing) note.textContent = 'This part of the page is not shown right now, so there is nothing to point at.';
 

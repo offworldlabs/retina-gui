@@ -79,7 +79,7 @@ A `mender-update.status` with a missing or unparseable `ts` is treated as active
 
 ### Cloud services toggle
 
-`set_cloud_services` respects `can_toggle_cloud_services`. Disabling writes the flag, stops and disables the Mender services, and moves `mender.conf` into the backup directory. Enabling reverses all three. In dev mode only the flag is touched.
+`set_cloud_services` respects `can_toggle_cloud_services`. Disabling writes the flag, stops and disables the Mender services, and moves `mender.conf` into the backup directory. Enabling reverses all three. In dev mode only the flag is touched. On a desktop node the toggle is hidden, its route answers 404 and startup does not run `apply_startup_preferences`. See [desktop-mode.md](desktop-mode.md#hidden-features).
 
 `apply_startup_preferences` runs on every non-dev boot. If the flag is present it stops and disables the services again and re-backs-up `mender.conf`, because an OTA update can regenerate `mender.conf` and would otherwise silently re-enable cloud services.
 

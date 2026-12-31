@@ -11,6 +11,9 @@ Python-based web GUI baked into owl-os and deployed to every Retina node. Served
 - **SSH key management**: add and remove public keys for local access
 - **Cloud services toggle**: enable or disable Mender OTA updates and remote access
 
+On a desktop node the GUI also runs as a container in the retina-node compose project, with the
+same code. See [docs/features/desktop-mode.md](docs/features/desktop-mode.md).
+
 ## Tech Stack
 
 - Flask (Python), Jinja2 templates
