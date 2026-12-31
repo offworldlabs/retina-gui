@@ -6,7 +6,7 @@ A node's GUI can be reached two ways: from its own network (the LAN pathway), an
 
 | File | Role |
 | --- | --- |
-| [remote_access.py](../../src/remote_access.py) | `RemoteAccess`: the support-access toggle, the (deferred) owner password, the shell agreement marker, the inventory marker. `classify_host`, `requires_presence`, `tunnel_status`. |
+| [remote_access.py](../../src/remote_access.py) | `RemoteAccess`: the support-access toggle, the (deferred) owner password, the shell agreement marker, the inventory marker. `classify_host`, `requires_presence`, `tunnel_status`, and `tunnel_url` (see [Links over the tunnel](fleet-and-naming.md#links-over-the-tunnel)). |
 | [access_identity.py](../../src/access_identity.py) | `AccessIdentity`: verifies the `Cf-Access-Jwt-Assertion` header and returns an email address or `None`. |
 | [mender_connect.py](../../src/mender_connect.py) | `MenderConnect`: enforces the shell agreement by editing `mender-connect.conf` and restarting the daemon. |
 | [ssh_keys.py](../../src/ssh_keys.py) | `SSHKeyManager`: validates and stores public keys in the `authorized_keys` file sshd trusts. |
@@ -213,7 +213,7 @@ Rate limiting at Cloudflare's edge is not optional. There is no rate limit in th
 
 ## Login and denied pages
 
-Neither page extends `base.html`. That template renders the fleet bar and the Home/Config tabs, which link to pages the visitor has not been let into; clicking one lands straight back on the same page, which reads as the node being broken.
+Neither page extends `base.html`. That template renders the fleet bar and the Views, Node and Radar tabs, which link to pages the visitor has not been let into; clicking one lands straight back on the same page, which reads as the node being broken.
 
 `remote_denied.html` exists because the gate used to redirect every unverified remote request to `login.html`. With no password settable from the support pathway, that form could only ever refuse, so someone whose assertion failed was shown a password box instead of the reason. The denied page says what happened, lists the likely causes (no Access config yet, signing keys unreachable), notes that the LAN needs none of this, and points at the `Refusing an Access assertion` log lines.
 

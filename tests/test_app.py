@@ -210,8 +210,12 @@ class TestConfigPageRoute:
         response = app_client_no_retina.get('/config')
         assert response.status_code == 200
         assert b'retina-node is installed' in response.data
-        # Cloud Services should still be visible
+        # Cloud Services should still be visible, on the node page, which
+        # works without the radar and so carries no such message.
+        response = app_client_no_retina.get('/config/node')
+        assert response.status_code == 200
         assert b'Cloud Services' in response.data
+        assert b'retina-node is installed' not in response.data
         assert b'cloudServicesToggle' in response.data
 
     def test_config_shows_apply_button(self, app_client):
@@ -1718,7 +1722,7 @@ def test_a_desktop_node_refuses_the_host_only_routes(app_client, tmp_path, monke
     the host nothing. See docs/features/desktop-mode.md#hidden-features."""
     import app as app_module
     import remote_access
-    refused = {'SDRconnect': ['GET /api/sdrconnect/ready'], 'Node naming': ['POST /node-name'],
+    refused = {'SDRconnect': ['GET /api/sdrconnect/ready'], 'Node naming': ['POST /node-name', 'POST /node-name/apply'],
                'Wi-Fi setup': ['GET /network/status', 'GET /network/wifi/scan', 'POST /network/wifi/connect',
                                'GET /network/wifi/connect/status'], 'The fleet view': ['GET /summary', 'GET /api/fleet/peers'],
                'SSH keys': ['POST /ssh-keys', 'POST /ssh-keys/delete'], 'Remote access': [

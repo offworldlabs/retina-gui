@@ -23,11 +23,13 @@
 
     {# Child row: which page of the node named above. Blanked by pages that are
        not scoped to a single node — Summary — and by the setup wizard, where
-       Home and Config are deliberately unreachable until setup finishes. #}
+       Home and the two settings pages are deliberately unreachable until setup finishes. #}
     {% block subnav %}
     <div class="subnav">
-        <a class="nav-tab{% if active_page == 'home' %} active{% endif %}" href="/">Home</a>
-        <a class="nav-tab{% if active_page == 'config' %} active{% endif %}" href="/config" data-tutorial="subnav-config">Config</a>
+        <a class="nav-tab{% if active_page == 'home' %} active{% endif %}" href="/">Views</a>
+        {# Configuration is two pages. See docs/features/config-editor.md#two-pages #}
+        <a class="nav-tab{% if active_page == 'config-node' %} active{% endif %}" href="/config/node" data-tutorial="subnav-node">Node</a>
+        <a class="nav-tab{% if active_page == 'config' %} active{% endif %}" href="/config" data-tutorial="subnav-config">Radar</a>
     </div>
     {% endblock %}
 

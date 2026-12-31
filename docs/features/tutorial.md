@@ -29,11 +29,11 @@ There are two ways in, and both are a plain link to `/tutorial`:
 - The setup wizard's last step recommends the tour to anyone setting up a node for the first
   time. Its footer offers **Start tutorial** as the primary button and **Go to dashboard** beside
   it. See [setup-wizard.md](setup-wizard.md#completion).
-- The Tutorial section of the Configuration page (in the Other group) has **Launch tutorial**,
+- The Tutorial section of Node Settings (in the Setup group) has **Launch tutorial**,
   which runs the tour alone without re-running setup.
 
 `/tutorial` redirects to the first step's page. While the setup wizard is in progress it
-redirects to `/set-up` instead: Home and Config both bounce there until setup finishes, so a
+redirects to `/set-up` instead: Home and both settings pages bounce there until setup finishes, so a
 tour started mid-wizard would lose its place on its first page change. While Auto-Calibrate is
 running, the calibration hold in `app.py` sends `/tutorial` to `/config` like any other page,
 which is the right answer: the tour can wait for the run.
@@ -160,7 +160,7 @@ Summary and on Home is a [click-through step](#click-through-steps).
 | Summary | If you need help | The Help links |
 | Summary | Doppler Mapping Tool | The flight-path simulator |
 | Summary | Open your node (click-through) | This node's card and this node's tab |
-| Home | Your node's Home page | The page heading with the site name, and this node's highlighted tab |
+| Home | Your node's Views page | The page heading with the site name, and this node's highlighted tab |
 | Home | System information | The "Listening on" row and the Telemetry card |
 | Home | Passive Radar: detections | Its service card, and white dots in the example image |
 | Home | Passive Radar: expected flights | Its service card, and orange dots in the example image |
@@ -169,33 +169,35 @@ Summary and on Home is a [click-through step](#click-through-steps).
 | Home | ADS-B Map | Its service card, with an example image |
 | Home | Tracker | Its service card, with an example image |
 | Home | Controller | Its service card, with a link to the wiki's Understanding Node Data page |
-| Home | Open Configuration (click-through) | The Config link in the sub-nav |
-| Configuration | Welcome to Configuration | The Config link in the sub-nav, the page heading and the side nav |
-| Configuration | Apply your changes | The Apply changes button |
-| Configuration | Mode | The Mode section and its side-nav link |
-| Configuration | Wi-Fi network | The Network section and its side-nav link |
-| Configuration | Cached Towers | The Cached Towers section and its side-nav link |
-| Configuration | Tower | The Tower section and its side-nav link |
-| Configuration | Capture: signal peak | The Signal peak meter, with an example of a good level |
-| Configuration | Capture: overload | The Signal peak meter, with an example of the overload reading |
-| Configuration | Capture: automatic calibration | The two calibrate buttons |
-| Configuration | Capture: manual settings | The two gain reduction rows, the LNA state row and the two notch filter switches |
-| Configuration | ADS-B settings | ADS-B Truth and tar1090, and their side-nav links |
-| Configuration | SSH Access | The SSH Access section and its side-nav link |
+| Home | Open Node Settings (click-through) | The Node tab in the sub-nav |
+| Node Settings | Welcome to your settings | Both settings tabs in the sub-nav, the page heading and the side nav |
+| Node Settings | Wi-Fi network | The Network section and its side-nav link |
+| Node Settings | Open Radar Settings (click-through) | The Radar tab in the sub-nav |
+| Radar Settings | Apply your changes | The Apply changes button |
+| Radar Settings | Mode | The Mode section and its side-nav link |
+| Radar Settings | Cached Towers | The Cached Towers section and its side-nav link |
+| Radar Settings | Tower | The Tower section and its side-nav link |
+| Radar Settings | Capture: signal peak | The Signal peak meter, with an example of a good level |
+| Radar Settings | Capture: overload | The Signal peak meter, with an example of the overload reading |
+| Radar Settings | Capture: automatic calibration | The two calibrate buttons |
+| Radar Settings | Capture: manual settings | The two gain reduction rows, the LNA state row and the two notch filter switches |
+| Radar Settings | ADS-B settings | ADS-B Truth and tar1090, and their side-nav links |
+| Radar Settings | SSH Access | The SSH Access section and its side-nav link |
 | Summary | That's everything (closing) | The Resources and Help links again, with a link to the wiki |
 
-After the welcome and Apply steps, the Configuration steps follow the page's own order, group by
-group (see [config-editor.md](config-editor.md#page-layout)), so the tour only ever moves down
-the page.
+Configuration is two pages (see [config-editor.md](config-editor.md#two-pages)), toured in tab
+order: Node Settings, then Radar Settings. After the Apply step, the Radar Settings steps follow
+the page's own order, group by group (see [config-editor.md](config-editor.md#page-layout)), so
+the tour only ever moves down the page.
 
 The Support group is not toured: most of it is set during setup, and nothing in it changes how
 the node performs.
 
 The body is held to a sentence or two so the card stays a caption rather than a manual, and
-`tests/test_tutorial.py` enforces it. Most are one. The Configuration welcome and the closing
+`tests/test_tutorial.py` enforces it. Most are one. The settings welcome and the closing
 step are two, because each has a second thing to say that is not about what is lit.
 
-The Configuration welcome says the tour skips the sections already completed during setup. That
+The settings welcome says the tour skips the sections already completed during setup. That
 is Node Claim, Cloud Services and How We Reach You, which the wizard asks for, and it is said so
 an owner does not take a section the tour passes over for one that does not matter.
 
@@ -266,7 +268,8 @@ is lit without a second arrow crossing the form.
 ### Click-through steps
 
 The tour does not carry the owner from page to page on Next. The last Summary step asks them to
-click this node's card or its tab, and the last Home step asks them to click Config, so the two
+click this node's card or its tab, and the last Home step asks them to click the Node tab, and the last Node
+Settings step to click the Radar tab, so the
 moves they will make most often are ones they have made once already. A step marked
 `click=True` in `STEPS` has no Next button; its lit regions take the click instead, and the
 pointer changes over them to say so.
@@ -275,11 +278,11 @@ pointer changes over them to say so.
   and do nothing. Another node may be running a build without the tour, and the page that
   follows has to be this node's Home.
 - **The click does not follow the link.** The overlay still takes the click and sends the
-  browser to the next step's own URL. A node's card and tab link to `http://ret<node_id>.local/`
-  (see [fleet-and-naming.md](fleet-and-naming.md#node-addresses)), which would drop the
-  `tutorial` parameter and, for someone who arrived by IP address, by the tunnel hostname or on
-  a development machine, move them to a host that may not resolve. Staying on the origin that is
-  serving the tour is what keeps it running everywhere.
+  browser to the next step's own URL. A node's card and tab link to the node's own
+  address (see [fleet-and-naming.md](fleet-and-naming.md#node-addresses)), which would drop the
+  `tutorial` parameter and, for someone who arrived by IP address or on a development machine,
+  move them to a host that may not resolve. Staying on the origin that is serving the tour is
+  what keeps it running everywhere.
 - **Nothing else becomes clickable.** Everything outside the lit regions stays inert, as on
   every other step.
 - **The click is the only way on.** There is no Next and the right arrow key does nothing on

@@ -639,7 +639,7 @@ class TestChoosingWhatToCache:
     def test_the_table_has_a_keep_column_and_says_what_it_means(self, app_client):
         towers = panel(page(app_client), 'towers')
         assert '<th title="Save this tower on the node as a preset">Keep</th>' in towers
-        assert 'Cached Towers on the Configuration page' in towers
+        assert 'Cached Towers on the Radar tab' in towers
         js = setup_js()
         assert "postJSON('/towers/cache/set'" in js
 

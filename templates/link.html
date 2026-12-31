@@ -3,7 +3,7 @@
 
 {% block head %}<link rel="stylesheet" href="/static/link.css">{% endblock %}
 
-{# Home and Config both lead back to the setup while it is in progress. #}
+{# Every tab leads back to the setup while it is in progress. #}
 {% block subnav %}{% if not setup_in_progress %}{{ super() }}{% endif %}{% endblock %}
 
 {% block content %}
@@ -11,7 +11,7 @@
     {% if setup_in_progress %}
     <a class="link-back" href="/set-up"><span aria-hidden="true">←</span> Back to the setup</a>
     {% else %}
-    <a class="link-back" href="/"><span aria-hidden="true">←</span> Home</a>
+    <a class="link-back" href="/"><span aria-hidden="true">←</span> Views</a>
     {% endif %}
     <div class="page-head"><h1>Link this computer</h1></div>
     {% include "_link_panel.html" %}

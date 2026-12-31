@@ -716,7 +716,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode, desktopMode) {
                 note.textContent = 'A link is on its way to ' + address + '. Open it to '
                     + 'connect this node to your account. If it has not arrived in a few '
                     + 'minutes, check your spam folder, or send another from Node Claim '
-                    + 'on the Configuration page.';
+                    + 'on the Node tab.';
                 note.style.display = '';
                 advance();
             })
@@ -1689,7 +1689,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode, desktopMode) {
             loadingEl.style.display = 'none';
             errorEl.textContent = 'No location has been saved for this device, '
                 + 'so there is nothing to search with yet. Skip this step and '
-                + 'choose a tower on the Config page once setup has finished.';
+                + 'choose a tower on the Radar tab once setup has finished.';
             errorEl.style.display = '';
             skipBtn.style.display = '';
             return;
@@ -1792,7 +1792,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode, desktopMode) {
         function keptSummary(list) {
             var manual = list.filter(isManual).length;
             return (list.length - manual) + ' kept' +
-                (manual ? ', plus ' + manual + ' you added on the Configuration page' : '') + '.';
+                (manual ? ', plus ' + manual + ' you added on the Radar tab' : '') + '.';
         }
 
         // Where the owner's picks start. The list saved for this position (a
@@ -2524,7 +2524,7 @@ function initSetupWizard(resumeStep, devMode, isRerun, demoMode, desktopMode) {
                 errorEl.style.display = '';
                 errorEl.innerHTML = '<span style="color:var(--ink-2);">'
                     + CAL.escapeHtml(status.error || 'Tuning did not complete.')
-                    + ' You can run this again later from Configuration.</span>';
+                    + ' You can run this again later from the Radar tab.</span>';
             }
             errorEl.innerHTML += CAL.updateWarning(status);
             if (errorEl.innerHTML) errorEl.style.display = '';

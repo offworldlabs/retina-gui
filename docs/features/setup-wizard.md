@@ -599,7 +599,7 @@ past both location and towers, to the Optimise reception step.
 On entry the step tears down any previous map, resets the selection, and posts `/towers/search`
 with the stored search parameters. If there are none (no search has ever been cached on this
 device, since the page rehydrates from that cache on load), it says so and offers Skip, pointing
-at the Config page and at Auto-Calibrate, rather than naming a Back button that does not exist.
+at the Radar tab and at Auto-Calibrate, rather than naming a Back button that does not exist.
 Tower search itself is covered in [towers.md](towers.md).
 
 Results render as a summary row, a Leaflet map and a table. Selecting a tower (map marker or

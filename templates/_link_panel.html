@@ -7,7 +7,7 @@
 {% set view, status = panel.view, panel.status %}
 {% set link = status.link or {} %}
 {% set address = link.verification_uri or '' %}
-{% set no_detail = 'Check them on the Configuration page. Once they are corrected they are sent again by themselves.' %}
+{% set no_detail = 'Check them on the Radar tab. Once they are corrected they are sent again by themselves.' %}
 {% set being_registered = 'This computer is being registered. It gets its node ID in a moment.' %}
 {# /config leads back to the setup while it is in progress. #}
 {% set can_configure = not (in_setup or setup_in_progress) %}
@@ -30,8 +30,8 @@
     'no_answer':      ('No answer yet', 'warn'),
 } %}
 {% macro begin(name) %}<div class="link-view" data-view="{{ name }}" data-title="{{ views[name][0] }}" data-tone="{{ views[name][1] }}"{% if name != view %} hidden{% endif %}>{% endmacro %}
-{% macro configure() %}<a class="ds-btn primary" href="/config">Open the configuration</a>{% endmacro %}
-{# Nothing says which of telemetry's sentences name the Configuration page, so each comes with the way there. #}
+{% macro configure() %}<a class="ds-btn primary" href="/config">Open the Radar settings</a>{% endmacro %}
+{# Nothing says which of telemetry's sentences name the Radar tab, so each comes with the way there. #}
 {% macro configure_with_detail() %}{% if can_configure %}<div class="link-actions" data-with-detail{% if not status.detail %} hidden{% endif %}>{{ configure() }}</div>{% endif %}{% endmacro %}
 {% macro ask(label, style='primary') %}<div class="link-actions">{% if caller %}{{ caller() }}{% endif %}<button type="button" class="ds-btn {{ style }}" data-link-ask>{{ label }}</button></div>{% endmacro %}
 <section class="link-panel" id="linkPanel" aria-labelledby="linkTitle" data-tone="{{ views[view][1] }}" data-status='{{ status|tojson }}'>

@@ -71,7 +71,7 @@ def test_every_step_says_a_sentence_or_two():
 def test_the_pages_are_toured_in_order_and_the_tour_closes_on_summary():
     pages = [s["page"] for s in tutorial.STEPS]
     assert pages[-1] == "/summary"
-    assert pages[:-1] == sorted(pages[:-1], key=["/summary", "/", "/config"].index)
+    assert pages[:-1] == sorted(pages[:-1], key=["/summary", "/", "/config/node", "/config"].index)
     assert [s["closing"] for s in tutorial.STEPS] == [False] * (len(pages) - 1) + [True]
 
 
@@ -126,12 +126,13 @@ def test_every_mark_is_on_its_image():
 
 
 def test_the_pages_are_joined_by_click_through_steps():
-    """Summary hands over to Home, and Home to Config, by a click on the page.
+    """Summary hands over to Home, Home to Node Settings, and Node Settings to
+    Radar Settings, each by a click on the page.
 
     Each is the last step on its page, so the click always changes page.
     """
     clicks = [i for i, s in enumerate(tutorial.STEPS) if s["click"]]
-    assert [tutorial.STEPS[i]["page"] for i in clicks] == ["/summary", "/"]
+    assert [tutorial.STEPS[i]["page"] for i in clicks] == ["/summary", "/", "/config/node"]
     for i in clicks:
         assert tutorial.STEPS[i + 1]["page"] != tutorial.STEPS[i]["page"]
 
@@ -204,7 +205,7 @@ def test_step_numbers_follow_the_run_not_the_full_list(app_client, fleet):
     assert payload_in(app_client.get("/?tutorial=1&summary=1").data.decode()) is None
     run = payload_in(app_client.get(f"/?tutorial={summary_steps + 1}&summary=1").data.decode())
     assert run["current"] == summary_steps
-    assert run["steps"][summary_steps]["title"] == "Your node's Home page"
+    assert run["steps"][summary_steps]["title"] == "Your node's Views page"
 
 
 # ── A run keeps its shape ──────────────────────────────────────
@@ -290,6 +291,7 @@ def test_every_target_exists_on_its_page(app_client, fleet):
     pages = {
         "/summary": tokens_on(app_client.get("/summary").data.decode()),
         "/": tokens_on(app_client.get("/?demo=1").data.decode()),
+        "/config/node": tokens_on(app_client.get("/config/node").data.decode()),
         "/config": tokens_on(app_client.get("/config").data.decode()),
     }
     for step in tutorial.STEPS:
@@ -308,6 +310,7 @@ def test_a_desktop_tour_stays_on_the_pages_a_desktop_node_has(app_client, fleet,
     assert (steps[-1]["centred"], steps[-1]["welcome"]) == (True, False)
     assert tutorial.payload("/", len(steps), True)["exit_url"] == "/"
     pages = {"/": tokens_on(app_client.get("/?demo=1").data.decode()),
+             "/config/node": tokens_on(app_client.get("/config/node").data.decode()),
              "/config": tokens_on(app_client.get("/config").data.decode())}
     for s in steps:
         for target in s["targets"]:
@@ -318,7 +321,7 @@ def test_no_token_is_left_without_a_step(app_client, fleet):
     """The reverse: markup tagged for a step that no longer exists."""
     two_nodes(fleet)
     used = {t["name"] for s in tutorial.STEPS for t in s["targets"]}
-    for url in ("/summary", "/?demo=1", "/config"):
+    for url in ("/summary", "/?demo=1", "/config/node", "/config"):
         assert tokens_on(app_client.get(url).data.decode()) <= used, url
 
 
@@ -374,7 +377,7 @@ def test_the_wizard_in_demo_mode_starts_the_tour_in_demo_mode(app_client, fleet)
 
 
 def test_config_can_launch_the_tour_alone(app_client, fleet):
-    body = app_client.get("/config").data.decode()
+    body = app_client.get("/config/node").data.decode()
     section = body.split('<section id="tutorial"')[1].split("</section>")[0]
     assert 'href="/tutorial"' in section
     assert 'href="#tutorial"' in body.split('<aside class="side"')[1].split("</aside>")[0]
@@ -403,7 +406,7 @@ class TestTheWelcome:
         assert with_summary[0]["welcome"] and with_summary[0]["page"] == "/summary"
         assert without[0]["welcome"] and without[0]["page"] == "/"
         assert with_summary[1]["title"] == "List of nodes"
-        assert without[1]["title"] == "Your node's Home page"
+        assert without[1]["title"] == "Your node's Views page"
 
     def test_the_welcome_points_at_nothing_and_says_two_sentences(self):
         welcome = tutorial.STEPS[0]

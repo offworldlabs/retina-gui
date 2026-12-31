@@ -120,12 +120,12 @@ node"}`.
 
 | Feature | What is hidden | Route response |
 | --- | --- | --- |
-| SDRconnect | The Mode button and its description on Config, the SDRconnect section on Home, every `systemctl stop sdrconnect.service` | `GET /api/sdrconnect/ready` 404. `POST /api/mode` with `{"mode": "sdrconnect"}` 409, before anything is written or locked. |
-| Wi-Fi setup | The Network section on Config and its side-nav link | `/network/*` 404 |
+| SDRconnect | The Mode button and its description on Radar Settings, the SDRconnect section on Home, every `systemctl stop sdrconnect.service` | `GET /api/sdrconnect/ready` 404. `POST /api/mode` with `{"mode": "sdrconnect"}` 409, before anything is written or locked. |
+| Wi-Fi setup | The Network section on Node Settings and its side-nav link | `/network/*` 404 |
 | The fleet view | The fleet bar (the setup wizard's too), the Summary page, the mDNS peer browser (never started) | `GET /summary` and `GET /api/fleet/peers` 404 |
-| Node naming | The Name field under Identifiers. The friendly name only labels mDNS fleet tabs. | `POST /node-name` 404 |
+| Node naming | The Name field under Identifiers. The friendly name only labels mDNS fleet tabs. | `POST /node-name` and `POST /node-name/apply` 404 |
 | The node's own address | The Address row under Identifiers: there is no mDNS, so no `.local` name | No route of its own |
-| Claim by email | The Node Claim section and its side-nav link on Config, the wizard's email step, and the contact step's sentence about it | `POST /set-up/claim` 404 |
+| Claim by email | The Node Claim section and its side-nav link on Node Settings, the wizard's email step, and the contact step's sentence about it | `POST /set-up/claim` 404 |
 | SSH keys | The SSH Access section | `POST /ssh-keys` and `POST /ssh-keys/delete` 404 |
 | Remote access controls | The Remote Support section, and the support switches on the wizard's contact step | `POST /remote-access/password`, `/generate`, `/shell` and `/toggle` 404. `/login` and `/logout` stay. |
 | Mender cloud services and OS updates | The Cloud Services section, the Cloud Services heading and box on the wizard's agreements step (a [Data publication box](#setup-wizard) takes their place), the owl-os version in the footer | `/mender/cloud-services` (GET and POST) and `/mender/check-os` 404 |
@@ -246,8 +246,8 @@ page that is already open, so change both together.
 | `unlinked` | `unlinked` | This computer isn't linked yet | Get a code |
 | `starting` | `starting` | Getting a code | Nothing |
 | `waiting` | `waiting` | Confirm this code on the website | The code and Copy, Open the website, the address for another device, the time left |
-| `approved` | `approved` | Confirmed on the website, and `detail` in place of the lines about being registered | Nothing: the node ID follows, after the setup if that is not finished. With a `detail`, Open the configuration |
-| `linked` | `linked` | This computer is linked, and `detail` in place of "There is nothing more to do here." | The node ID, and the owner's address with what to do if it is somebody else's (a link to the Retina Discord). With a `detail`, Open the configuration |
+| `approved` | `approved` | Confirmed on the website, and `detail` in place of the lines about being registered | Nothing: the node ID follows, after the setup if that is not finished. With a `detail`, Open the Radar settings |
+| `linked` | `linked` | This computer is linked, and `detail` in place of "There is nothing more to do here." | The node ID, and the owner's address with what to do if it is somebody else's (a link to the Retina Discord). With a `detail`, Open the Radar settings |
 | `denied` | `denied` | The code was refused | Get a new code |
 | `expired` | `expired` | The code ran out | Get a new code |
 | `link_again` | `link_again` | This computer isn't linked any more | Link again |
@@ -255,10 +255,10 @@ page that is already open, so change both together.
 | `unavailable`, reason `no_machine_id` | `no_machine_id` | This computer couldn't be recognised | Nothing: restart the node in the app |
 | `unavailable`, any other reason | `server_off` | Linking isn't available at the moment | Try again |
 | `refused`, reason `desktop_limit` | `desktop_limit` | Your account has no room for another desktop | Unlink one on the website. Second choice: Get a new code, to use another account |
-| `refused`, any other reason | `config` | The settings weren't accepted, and `detail` | Open the configuration (not during the setup). Second choice: Get a new code |
+| `refused`, any other reason | `config` | The settings weren't accepted, and `detail` | Open the Radar settings (not during the setup). Second choice: Get a new code |
 
 In `approved` and `linked` the sentence may be routine or name a setting to correct, and the
-document does not say which, so Open the configuration comes with any of them. As in `config`,
+document does not say which, so Open the Radar settings comes with any of them. As in `config`,
 it is left out during the setup. While the setup is not finished, `approved` keeps its own line
 about the node ID and shows no `detail`.
 
